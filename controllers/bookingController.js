@@ -1,48 +1,45 @@
-import { getCollections } from "../config/db.js";
+import { getCollections, inTransaction } from "../config/db.js";
 import { withDetails } from "../services/bookings.js";
-import { onSale } from "../services/tickets.js";
+import { checkChoice, seatUseOf } from "../services/seats.js";
+import { hasLeft, onSale } from "../services/tickets.js";
 import { HttpError } from "../utils/httpError.js";
 
 const NEWEST = { createdAt: -1 };
 
-const takenSeats = (ticketId) =>
-  getCollections().bookings.distinct("selectedSeats", { ticketId, status: { $ne: "rejected" } });
-
-/** Buses have numbered seats. For anything else only the number of seats counts. */
-const checkSeats = async (ticket, { quantity, selectedSeats }) => {
-  if (ticket.transportType !== "bus") return [];
-  if (selectedSeats.length !== quantity) throw new HttpError(400, "Choose your seats on the map.");
-  const taken = new Set((await takenSeats(ticket._id)).map(Number));
-  const clash = selectedSeats.filter((seat) => taken.has(seat));
-  if (clash.length) throw new HttpError(409, `Already taken: ${clash.join(", ")}. Choose other seats.`);
-  return selectedSeats;
-};
-
 export const createBooking = async (req, res) => {
-  const { ticketId, quantity } = req.body;
+  const { ticketId, classKey, selectedSeats } = req.body;
   const { tickets, bookings } = getCollections();
-  const ticket = await tickets.findOne({ ...(await onSale()), _id: ticketId });
-  if (!ticket) throw new HttpError(404, "This trip is not on sale.");
-  if (ticket.quantity < quantity) throw new HttpError(409, "There are not enough seats left.");
-
   const now = new Date();
-  const booking = {
-    userId: req.user._id,
-    ticketId,
-    quantity,
-    totalPrice: ticket.price * quantity,
-    selectedSeats: await checkSeats(ticket, req.body),
-    status: "pending",
-    createdAt: now,
-    updatedAt: now,
-  };
-  await bookings.insertOne(booking);
+  const forSale = { ...(await onSale()), _id: ticketId };
+
+  const booking = await inTransaction(async (session) => {
+    // Changing the trip first makes requests for the same trip wait for each other, so two people can
+    // never both get the last seat. It must be a real change: a counter always is, a time may not be.
+    const ticket = await tickets.findOneAndUpdate(forSale, { $inc: { requestCount: 1 } }, { session });
+    if (!ticket) throw new HttpError(404, "This trip is not on sale.");
+    if (hasLeft(ticket)) throw new HttpError(409, "This trip has left.");
+    const { name, price, item } = checkChoice(ticket, await seatUseOf(ticketId, session), req.body);
+
+    const request = {
+      userId: req.user._id,
+      ticketId,
+      classKey,
+      // Kept with the booking, so it reads the same whatever happens to the trip later.
+      className: name,
+      item,
+      quantity: selectedSeats.length,
+      totalPrice: price * selectedSeats.length,
+      selectedSeats,
+      status: "pending",
+      createdAt: now,
+      updatedAt: now,
+    };
+    await bookings.insertOne(request, { session });
+    return request;
+  });
   const [details] = await withDetails([booking], { forTraveller: true });
   res.status(201).json({ success: true, message: "Request sent to the vendor.", booking: details });
 };
-
-export const getBookedSeats = async (req, res) =>
-  res.json({ success: true, bookedSeats: await takenSeats(req.ids.ticketId) });
 
 export const getUserBookings = async (req, res) => {
   const list = await getCollections().bookings.find({ userId: req.user._id }).sort(NEWEST).toArray();
@@ -91,6 +88,7 @@ const answer = (status, message) => async (req, res) => {
   const booking = await bookings.findOne({ _id });
   const ticket = booking && (await tickets.findOne({ _id: booking.ticketId, vendorEmail: req.user.email }));
   if (!ticket) throw new HttpError(404, "We can't find this request.");
+  if (status === "accepted" && hasLeft(ticket)) throw new HttpError(409, "This trip has left.");
 
   const answered = await bookings.findOneAndUpdate(
     { _id, status: "pending" },

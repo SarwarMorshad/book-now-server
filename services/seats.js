@@ -1,0 +1,50 @@
+import { getCollections } from "../config/db.js";
+import { HttpError } from "../utils/httpError.js";
+import { planOf, seatNames } from "./classes.js";
+
+/** For each trip, the names of the seats that are requested, accepted or paid, and how many bookings hold them. */
+const seatUse = async (ticketIds, session) => {
+  const bookings = await getCollections()
+    .bookings.find(
+      { ticketId: { $in: ticketIds }, status: { $ne: "rejected" } },
+      { projection: { ticketId: 1, selectedSeats: 1 }, session },
+    )
+    .toArray();
+  const uses = new Map(ticketIds.map((id) => [id.toString(), { bookings: 0, taken: new Set() }]));
+  for (const { ticketId, selectedSeats } of bookings) {
+    const use = uses.get(ticketId.toString());
+    use.bookings += 1;
+    for (const seat of selectedSeats) use.taken.add(seat);
+  }
+  return uses;
+};
+
+export const seatUseOf = async (ticketId, session) => (await seatUse([ticketId], session)).get(ticketId.toString());
+
+/** Adds how many places a trip has (`seats`) and how many are free (`quantity`), for each class and in all. */
+export const withSeats = async (tickets) => {
+  const uses = await seatUse(tickets.map(({ _id }) => _id));
+  return tickets.map((ticket) => {
+    const { taken } = uses.get(ticket._id.toString());
+    const classes = planOf(ticket).map(({ sections, ...kind }, i) => {
+      const names = seatNames({ sections });
+      const free = ticket.isClosed ? 0 : names.filter((name) => !taken.has(name)).length;
+      return { ...kind, units: ticket.classes[i].units, seats: names.length, free };
+    });
+    const sum = (field) => classes.reduce((total, kind) => total + kind[field], 0);
+    return { ...ticket, classes, seats: sum("seats"), quantity: sum("free") };
+  });
+};
+
+/** Checks the seats someone asks for and returns their class. Call it in a transaction that changed the trip. */
+export const checkChoice = (ticket, { taken }, { classKey, selectedSeats }) => {
+  if (ticket.isClosed) throw new HttpError(409, "The vendor has stopped selling this trip.");
+  const kind = planOf(ticket).find(({ key }) => key === classKey);
+  if (!kind) throw new HttpError(400, "Choose a class.");
+  const names = new Set(seatNames(kind));
+  if (!selectedSeats.every((seat) => names.has(seat))) throw new HttpError(400, "Choose your seats again.");
+  if (selectedSeats.some((seat) => taken.has(seat))) {
+    throw new HttpError(409, `Someone just took one of these ${kind.item}s. Choose again.`);
+  }
+  return kind;
+};

@@ -1,9 +1,9 @@
 import { ObjectId } from "mongodb";
 import { z } from "zod";
+import { CLASSES } from "../services/classes.js";
 import { HttpError } from "../utils/httpError.js";
 
-const TRANSPORT = ["bus", "train", "launch", "plane"];
-export const BUS_SEATS = 40;
+const TRANSPORT = Object.keys(CLASSES);
 
 const text = (name, max = 120) =>
   z.string(`Enter the ${name}.`).trim().min(1, `Enter the ${name}.`).max(max, `The ${name} is too long.`);
@@ -24,11 +24,12 @@ export const role = z.object({ role: z.enum(["user", "vendor", "admin"], "Choose
 
 export const booking = z.object({
   ticketId: id,
-  quantity: z.int("Choose how many seats.").min(1, "Choose at least 1 seat.").max(10, "You can book 10 seats at most."),
+  classKey: z.string("Choose a class.").max(40),
   selectedSeats: z
-    .array(z.int().min(1).max(BUS_SEATS), "Choose your seats again.")
-    .refine((seats) => new Set(seats).size === seats.length, "Choose each seat once.")
-    .default([]),
+    .array(z.string().max(8), "Choose your seats again.")
+    .min(1, "Choose at least 1 seat.")
+    .max(10, "You can book 10 seats at most.")
+    .refine((seats) => new Set(seats).size === seats.length, "Choose each seat once."),
 });
 
 export const paymentStart = z.object({ bookingId: id });
@@ -43,14 +44,31 @@ const ticket = z.object({
   fromLocation: text("city it leaves from"),
   toLocation: text("city it goes to"),
   transportType: z.enum(TRANSPORT, "Choose how people travel."),
-  price: z.number("Enter the price.").min(1, "The price must be at least $1.").max(100000, "This price is too high."),
-  quantity: z.int("Enter the number of seats.").min(0).max(5000, "That is too many seats."),
+  flightType: z.enum(["domestic", "international"], "Choose domestic or international.").nullish(),
+  classes: z
+    .array(
+      z.object({
+        key: z.string("Choose a class.").max(40),
+        price: z
+          .number("Enter the price.")
+          .min(1, "The price must be at least $1.")
+          .max(100000, "This price is too high."),
+        units: z.int("Enter how many there are.").min(1, "Enter 1 or more.").default(1),
+      }),
+      "Add at least one class.",
+    )
+    .min(1, "Add at least one class."),
+  isClosed: z.boolean(),
   departureDate: z.coerce.date("Choose the date."),
   departureTime: z.string("Choose the time.").regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Choose the time."),
   perks: z.array(z.string().trim().min(1).max(60)).max(30),
   imageUrl: picture,
 });
-export const newTicket = ticket.extend({ perks: ticket.shape.perks.default([]), imageUrl: picture.default("") });
+export const newTicket = ticket.extend({
+  perks: ticket.shape.perks.default([]),
+  imageUrl: picture.default(""),
+  isClosed: z.boolean().default(false),
+});
 export const ticketChanges = ticket.partial();
 
 /** Replaces `req.body` with the checked version, or answers with the first problem. */
