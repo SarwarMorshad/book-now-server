@@ -1,5 +1,6 @@
 import { getCollections, inTransaction } from "../config/db.js";
 import { HttpError } from "../utils/httpError.js";
+import { seatUseOf } from "./seats.js";
 
 const CURRENCY = "usd";
 const centsFor = (booking) => Math.round(booking.totalPrice * 100);
@@ -39,34 +40,43 @@ export const openIntent = async (stripe, booking) => {
     { idempotencyKey: `booking-${bookingId}-${amount}-${previous?.id ?? "first"}` },
   );
   await getCollections().bookings.updateOne(
-    { _id: booking._id, status: "accepted" },
+    { _id: booking._id, status: "held" },
     { $set: { paymentIntentId: intent.id } },
   );
   return intent;
 };
 
-/** Marks the booking as paid and keeps a record: both or nothing, and only once. */
-export const recordPayment = async (booking, intent) => {
+/**
+ * Marks the booking as paid and keeps a record: both or nothing, and only once. A payment that came after the
+ * time ran out still counts while the seats are free. If someone else has them by then, the money goes back.
+ */
+export const recordPayment = async (stripe, booking, intent) => {
   const { bookings, tickets, transactions } = getCollections();
-  await inTransaction(async (session) => {
+  const outcome = await inTransaction(async (session) => {
+    // Waits for anyone booking seats on this trip at the same moment. See createBooking.
+    const ticket = await tickets.findOneAndUpdate(
+      { _id: booking.ticketId },
+      { $inc: { requestCount: 1 } },
+      { session },
+    );
+    const current = await bookings.findOne({ _id: booking._id }, { session });
+    if (current.status === "paid") return current.paymentIntentId === intent.id ? "done" : "paid twice";
+    if (current.status === "refunded") return "refund";
+    const { taken } = await seatUseOf(booking.ticketId, session, booking._id);
+    if (!ticket || current.selectedSeats.some((seat) => taken.has(seat))) return "refund";
+
     const now = new Date();
-    const { matchedCount } = await bookings.updateOne(
-      { _id: booking._id, status: "accepted" },
+    await bookings.updateOne(
+      { _id: booking._id },
       { $set: { status: "paid", paymentIntentId: intent.id, paidAt: now, updatedAt: now } },
       { session },
     );
-    if (!matchedCount) {
-      const current = await bookings.findOne({ _id: booking._id }, { session });
-      if (current?.status === "paid" && current.paymentIntentId === intent.id) return;
-      throw new HttpError(409, "This booking can't be paid now.");
-    }
-    const ticket = await tickets.findOne({ _id: booking.ticketId }, { session });
     await transactions.insertOne(
       {
         bookingId: booking._id,
         userId: booking.userId,
         ticketId: booking.ticketId,
-        ticketTitle: ticket?.title ?? "Unknown Ticket",
+        ticketTitle: ticket.title,
         amount: booking.totalPrice,
         paymentIntentId: intent.id,
         status: "completed",
@@ -74,5 +84,18 @@ export const recordPayment = async (booking, intent) => {
       },
       { session },
     );
+    return "done";
   });
+  if (outcome === "done") return;
+
+  await stripe.refunds.create({ payment_intent: intent.id }, { idempotencyKey: `refund-${intent.id}` });
+  if (outcome === "paid twice") {
+    throw new HttpError(409, "This booking was paid already, so we gave this second payment back.");
+  }
+  const now = new Date();
+  await bookings.updateOne(
+    { _id: booking._id, status: { $ne: "paid" } },
+    { $set: { status: "refunded", refundedAt: now, updatedAt: now } },
+  );
+  throw new HttpError(409, "Your time to pay ran out and someone else took these seats. We gave your money back.");
 };

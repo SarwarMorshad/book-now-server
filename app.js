@@ -52,7 +52,7 @@ export const createApp = ({ verifyIdToken, stripe }) => {
   app.use("/api", byAddress(), express.json({ limit: "50kb" }));
   app.use("/api/auth", authRoutes(verifyIdToken));
   app.use("/api/tickets", ticketRoutes());
-  app.use("/api/bookings", bookingRoutes());
+  app.use("/api/bookings", bookingRoutes(stripe));
   app.use("/api/payments", paymentRoutes(stripe));
   app.use("/api/admin", adminRoutes());
 

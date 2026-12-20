@@ -6,11 +6,13 @@ export const onSale = async () => {
   return { verificationStatus: "approved", isHidden: { $ne: true }, vendorEmail: { $nin: blocked } };
 };
 
-/** True once a trip has left. Its time is Bangladesh time. */
-export const hasLeft = ({ departureDate, departureTime }) => {
+/** When a trip leaves. Its time is Bangladesh time. */
+export const leavesAt = ({ departureDate, departureTime }) => {
   const day = new Date(departureDate).toISOString().slice(0, 10);
-  return new Date(`${day}T${departureTime}:00+06:00`) <= new Date();
+  return new Date(`${day}T${departureTime}:00+06:00`);
 };
+
+export const hasLeft = (ticket) => leavesAt(ticket) <= new Date();
 
 /** The public does not need these, the vendor's email address above all. */
 export const PUBLIC_FIELDS = { vendorEmail: 0, isHidden: 0, requestCount: 0 };

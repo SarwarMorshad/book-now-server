@@ -22,15 +22,35 @@ export const profile = z.object({ name: text("name", 80), photoURL: picture.defa
 
 export const role = z.object({ role: z.enum(["user", "vendor", "admin"], "Choose a role.") });
 
-export const booking = z.object({
-  ticketId: id,
-  classKey: z.string("Choose a class.").max(40),
-  selectedSeats: z
-    .array(z.string().max(8), "Choose your seats again.")
-    .min(1, "Choose at least 1 seat.")
-    .max(10, "You can book 10 seats at most.")
-    .refine((seats) => new Set(seats).size === seats.length, "Choose each seat once."),
+const passenger = z.object({
+  name: text("name of each passenger", 80),
+  passport: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z0-9]{6,12}$/, "Enter each passport number as it is printed.")
+    .optional(),
 });
+
+export const booking = z
+  .object({
+    ticketId: id,
+    classKey: z.string("Choose a class.").max(40),
+    selectedSeats: z
+      .array(z.string().max(8), "Choose your seats again.")
+      .min(1, "Choose at least 1 seat.")
+      .max(10, "You can book 10 seats at most.")
+      .refine((seats) => new Set(seats).size === seats.length, "Choose each seat once."),
+    // One for each seat or cabin, in the same order.
+    passengers: z.array(passenger, "Enter the name of each passenger.").max(10),
+    phone: z
+      .string("Enter a phone number.")
+      .trim()
+      .regex(/^\+?\d[\d -]{6,18}$/, "Enter a phone number we can call."),
+  })
+  .refine(({ passengers, selectedSeats }) => passengers.length === selectedSeats.length, {
+    message: "Enter the name of each passenger.",
+  });
 
 export const paymentStart = z.object({ bookingId: id });
 export const paymentDone = z.object({
