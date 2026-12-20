@@ -1,21 +1,12 @@
-import express from "express";
-import {
-  createPaymentIntent,
-  confirmPayment,
-  getUserTransactions,
-} from "../controllers/paymentController.js";
-import { authenticateToken } from "../middleware/auth.js";
+import { Router } from "express";
+import { confirmPayment, createPaymentIntent, getUserTransactions } from "../controllers/paymentController.js";
+import { authenticate } from "../middleware/auth.js";
+import { byPerson } from "../middleware/rateLimits.js";
+import { body, paymentDone, paymentStart } from "../middleware/validate.js";
 
-const router = express.Router();
-
-// Create payment intent
-router.post("/create-payment-intent", authenticateToken, createPaymentIntent);
-
-// Confirm payment - Support both routes
-router.post("/confirm", authenticateToken, confirmPayment);
-router.post("/confirm-payment", authenticateToken, confirmPayment);
-
-// Get user transactions
-router.get("/transactions", authenticateToken, getUserTransactions);
-
-export default router;
+export default (stripe) =>
+  Router()
+    .use(authenticate)
+    .post("/create-payment-intent", byPerson(40), body(paymentStart), createPaymentIntent(stripe))
+    .post("/confirm-payment", byPerson(40), body(paymentDone), confirmPayment(stripe))
+    .get("/transactions", getUserTransactions);
