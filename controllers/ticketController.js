@@ -1,5 +1,5 @@
-import { getCollections } from "../config/db.js";
-import { BUS_SEATS } from "../middleware/validate.js";
+import { getCollections, inTransaction } from "../config/db.js";
+import { checkOffer, seatUseOf, withFreeSeats } from "../services/seats.js";
 import { PUBLIC_FIELDS, onSale } from "../services/tickets.js";
 import { HttpError } from "../utils/httpError.js";
 
@@ -7,11 +7,13 @@ const NEWEST = { createdAt: -1 };
 const SORTS = { "price-low": { price: 1 }, "price-high": { price: -1 }, date: { departureDate: 1 } };
 
 const listOnSale = async ({ filter = {}, sort = NEWEST, limit = 0 } = {}) =>
-  getCollections()
-    .tickets.find({ ...(await onSale()), ...filter }, { projection: PUBLIC_FIELDS })
-    .sort(sort)
-    .limit(limit)
-    .toArray();
+  withFreeSeats(
+    await getCollections()
+      .tickets.find({ ...(await onSale()), ...filter }, { projection: PUBLIC_FIELDS })
+      .sort(sort)
+      .limit(limit)
+      .toArray(),
+  );
 
 /** Matches what was typed as plain text, so it cannot be a search pattern of its own. */
 const contains = (value) => ({ $regex: value.slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" });
@@ -40,12 +42,6 @@ export const getTicketById = async (req, res) => {
 
 // Vendor
 
-const checkSeats = ({ transportType, quantity }) => {
-  if (transportType === "bus" && quantity > BUS_SEATS) {
-    throw new HttpError(400, `A bus can have at most ${BUS_SEATS} seats.`);
-  }
-};
-
 const findOwnTicket = async ({ ids, user }) => {
   const ticket = await getCollections().tickets.findOne({ _id: ids.ticketId, vendorEmail: user.email });
   if (!ticket) throw new HttpError(404, "We can't find this ticket.");
@@ -60,7 +56,7 @@ export const getVendorTickets = async (req, res) => {
 
 export const addTicket = async (req, res) => {
   if (req.body.quantity < 1) throw new HttpError(400, "Enter the number of seats.");
-  checkSeats(req.body);
+  checkOffer(req.body);
   const now = new Date();
   const ticket = {
     ...req.body,
@@ -75,14 +71,24 @@ export const addTicket = async (req, res) => {
   res.status(201).json({ success: true, message: "Sent. An admin will check it soon.", ticket });
 };
 
+/** Keeps the promises made to people who already have seats on this trip. */
+const checkChanges = (before, after, use) => {
+  if (after.transportType !== before.transportType && use.held + use.sold) {
+    throw new HttpError(409, "People have booked seats, so you can't change how they travel.");
+  }
+  if (after.quantity !== before.quantity || after.transportType !== before.transportType) checkOffer(after, use);
+};
+
 export const updateTicket = async (req, res) => {
-  const current = await findOwnTicket(req);
-  checkSeats({ ...current, ...req.body });
-  const ticket = await getCollections().tickets.findOneAndUpdate(
-    { _id: current._id },
-    { $set: { ...req.body, updatedAt: new Date() } },
-    { returnDocument: "after" },
-  );
+  const { _id } = await findOwnTicket(req);
+  const changes = { ...req.body, updatedAt: new Date() };
+  const ticket = await inTransaction(async (session) => {
+    const before = await getCollections().tickets.findOneAndUpdate({ _id }, { $set: changes }, { session });
+    if (!before) throw new HttpError(404, "We can't find this ticket.");
+    // An error here also undoes the change above.
+    checkChanges(before, { ...before, ...changes }, await seatUseOf(_id, session));
+    return { ...before, ...changes };
+  });
   res.json({ success: true, message: "Changes saved", ticket });
 };
 

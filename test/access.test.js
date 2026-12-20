@@ -59,7 +59,7 @@ describe("bookings", () => {
     const ticket = await s.addTicket(vendor);
     const reply = await s.call("POST", "/bookings", {
       as: user,
-      body: { ticketId: ticket._id, quantity: 3, totalPrice: 1, status: "paid" },
+      body: { ticketId: ticket._id, quantity: 3, selectedSeats: [1, 2, 3], totalPrice: 1, status: "paid" },
     });
     assert.equal(reply.status, 201);
     assert.deepEqual([reply.body.booking.totalPrice, reply.body.booking.status], [37.5, "pending"]);
@@ -209,7 +209,8 @@ describe("admin", () => {
     assert.equal((await s.call("PATCH", `/bookings/${booking._id}/accept`, { as: bad })).status, 403);
     assert.equal((await s.call("GET", `/tickets/${ticket._id}`)).status, 404);
     assert.equal(
-      (await s.call("POST", "/bookings", { as: user, body: { ticketId: ticket._id, quantity: 1 } })).status,
+      (await s.call("POST", "/bookings", { as: user, body: { ticketId: ticket._id, quantity: 1, selectedSeats: [1] } }))
+        .status,
       404,
     );
     for (const path of ["/tickets", "/tickets/latest", "/tickets/advertised"]) {

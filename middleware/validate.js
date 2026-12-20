@@ -1,9 +1,9 @@
 import { ObjectId } from "mongodb";
 import { z } from "zod";
+import { MOST_SEATS } from "../services/seats.js";
 import { HttpError } from "../utils/httpError.js";
 
-const TRANSPORT = ["bus", "train", "launch", "plane"];
-export const BUS_SEATS = 40;
+const TRANSPORT = Object.keys(MOST_SEATS);
 
 const text = (name, max = 120) =>
   z.string(`Enter the ${name}.`).trim().min(1, `Enter the ${name}.`).max(max, `The ${name} is too long.`);
@@ -26,7 +26,13 @@ export const booking = z.object({
   ticketId: id,
   quantity: z.int("Choose how many seats.").min(1, "Choose at least 1 seat.").max(10, "You can book 10 seats at most."),
   selectedSeats: z
-    .array(z.int().min(1).max(BUS_SEATS), "Choose your seats again.")
+    .array(
+      z
+        .int()
+        .min(1)
+        .max(Math.max(...Object.values(MOST_SEATS))),
+      "Choose your seats again.",
+    )
     .refine((seats) => new Set(seats).size === seats.length, "Choose each seat once.")
     .default([]),
 });
@@ -44,7 +50,7 @@ const ticket = z.object({
   toLocation: text("city it goes to"),
   transportType: z.enum(TRANSPORT, "Choose how people travel."),
   price: z.number("Enter the price.").min(1, "The price must be at least $1.").max(100000, "This price is too high."),
-  quantity: z.int("Enter the number of seats.").min(0).max(5000, "That is too many seats."),
+  quantity: z.int("Enter the number of seats.").min(0, "Use 0 or more seats."),
   departureDate: z.coerce.date("Choose the date."),
   departureTime: z.string("Choose the time.").regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Choose the time."),
   perks: z.array(z.string().trim().min(1).max(60)).max(30),

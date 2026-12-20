@@ -1,6 +1,6 @@
 import { getCollections } from "../config/db.js";
 import { findIntent, openIntent, paysFor, recordPayment } from "../services/payments.js";
-import { onSale } from "../services/tickets.js";
+import { hasLeft, onSale } from "../services/tickets.js";
 import { HttpError } from "../utils/httpError.js";
 
 const findOwnBooking = async ({ body, user }) => {
@@ -22,6 +22,7 @@ export const createPaymentIntent = (stripe) => async (req, res) => {
   }
   const ticket = await getCollections().tickets.findOne({ ...(await onSale()), _id: booking.ticketId });
   if (!ticket) throw new HttpError(409, "This trip is no longer on sale, so you can't pay for it.");
+  if (hasLeft(ticket)) throw new HttpError(409, "This trip has left, so you can't pay for it.");
   res.json({ success: true, clientSecret: intent.client_secret });
 };
 
