@@ -1,13 +1,24 @@
 import { getCollections, inTransaction } from "../config/db.js";
-import { withDetails } from "../services/bookings.js";
+import { HOLD_MINUTES, holdEnds, withDetails } from "../services/bookings.js";
+import { findIntent, paysFor, recordPayment } from "../services/payments.js";
 import { checkChoice, seatUseOf } from "../services/seats.js";
 import { hasLeft, onSale } from "../services/tickets.js";
 import { HttpError } from "../utils/httpError.js";
 
 const NEWEST = { createdAt: -1 };
 
+/** Passport numbers are kept for flights abroad only, and needed for each passenger there. */
+const passengersFor = (ticket, passengers) => {
+  if (ticket.flightType !== "international") return passengers.map(({ name }) => ({ name }));
+  if (passengers.some(({ passport }) => !passport)) {
+    throw new HttpError(400, "Enter the passport number of each passenger.");
+  }
+  return passengers;
+};
+
+/** Holds the seats for a short time. They are sold once paid for. */
 export const createBooking = async (req, res) => {
-  const { ticketId, classKey, selectedSeats } = req.body;
+  const { ticketId, classKey, selectedSeats, phone } = req.body;
   const { tickets, bookings } = getCollections();
   const now = new Date();
   const forSale = { ...(await onSale()), _id: ticketId };
@@ -18,9 +29,14 @@ export const createBooking = async (req, res) => {
     const ticket = await tickets.findOneAndUpdate(forSale, { $inc: { requestCount: 1 } }, { session });
     if (!ticket) throw new HttpError(404, "This trip is not on sale.");
     if (hasLeft(ticket)) throw new HttpError(409, "This trip has left.");
+    // One unpaid booking per trip, so nobody can keep a whole bus from being sold.
+    const waiting = { userId: req.user._id, ticketId, status: "held", holdUntil: { $gt: now } };
+    if (await bookings.findOne(waiting, { session })) {
+      throw new HttpError(409, "You have seats on this trip waiting for payment. Pay for them or let them go first.");
+    }
     const { name, price, item } = checkChoice(ticket, await seatUseOf(ticketId, session), req.body);
 
-    const request = {
+    const held = {
       userId: req.user._id,
       ticketId,
       classKey,
@@ -30,15 +46,20 @@ export const createBooking = async (req, res) => {
       quantity: selectedSeats.length,
       totalPrice: price * selectedSeats.length,
       selectedSeats,
-      status: "pending",
+      passengers: passengersFor(ticket, req.body.passengers),
+      phone,
+      status: "held",
+      holdUntil: holdEnds(ticket, now),
       createdAt: now,
       updatedAt: now,
     };
-    await bookings.insertOne(request, { session });
-    return request;
+    await bookings.insertOne(held, { session });
+    return held;
   });
   const [details] = await withDetails([booking], { forTraveller: true });
-  res.status(201).json({ success: true, message: "Request sent to the vendor.", booking: details });
+  res
+    .status(201)
+    .json({ success: true, message: `Pay within ${HOLD_MINUTES} minutes to keep these seats.`, booking: details });
 };
 
 export const getUserBookings = async (req, res) => {
@@ -57,48 +78,38 @@ export const getBookingById = async (req, res) => {
   res.json({ success: true, booking });
 };
 
-export const cancelBooking = async (req, res) => {
+/** Lets held seats go before the time runs out. A payment that went through meanwhile still counts. */
+export const cancelBooking = (stripe) => async (req, res) => {
   const { bookings } = getCollections();
-  const own = { _id: req.ids.bookingId, userId: req.user._id };
-  const { deletedCount } = await bookings.deleteOne({ ...own, status: "pending" });
-  if (!deletedCount) {
-    if (await bookings.findOne(own)) {
-      throw new HttpError(409, "The vendor has answered already, so this can't be cancelled.");
+  const booking = await bookings.findOne({ _id: req.ids.bookingId, userId: req.user._id });
+  if (!booking) throw new HttpError(404, "We can't find this booking.");
+  if (booking.status !== "held") throw new HttpError(409, "Only seats waiting for payment can be let go.");
+
+  if (booking.paymentIntentId) {
+    const intent = await findIntent(stripe, booking.paymentIntentId);
+    if (paysFor(intent, booking)) {
+      await recordPayment(stripe, booking, intent);
+      throw new HttpError(409, "You have paid for these seats already. Your ticket is in My bookings.");
     }
-    throw new HttpError(404, "We can't find this booking.");
+    // Stops the card form from taking money for seats that are let go.
+    await stripe.paymentIntents.cancel(booking.paymentIntentId).catch(() => {});
   }
-  res.json({ success: true, message: "Request cancelled" });
+  const now = new Date();
+  const { matchedCount } = await bookings.updateOne(
+    { _id: booking._id, status: "held" },
+    { $set: { status: "cancelled", cancelledAt: now, updatedAt: now } },
+  );
+  if (!matchedCount) throw new HttpError(409, "Only seats waiting for payment can be let go.");
+  res.json({ success: true, message: "Seats let go" });
 };
 
-// Vendor
-
+/** The paid bookings for a vendor's trips, with the names of the passengers. */
 export const getVendorBookings = async (req, res) => {
   const { tickets, bookings } = getCollections();
   const ticketIds = await tickets.distinct("_id", { vendorEmail: req.user.email });
   const list = await bookings
-    .find({ ticketId: { $in: ticketIds } })
-    .sort(NEWEST)
+    .find({ ticketId: { $in: ticketIds }, status: "paid" })
+    .sort({ paidAt: -1 })
     .toArray();
   res.json({ success: true, bookings: await withDetails(list) });
 };
-
-const answer = (status, message) => async (req, res) => {
-  const { tickets, bookings } = getCollections();
-  const _id = req.ids.bookingId;
-  const booking = await bookings.findOne({ _id });
-  const ticket = booking && (await tickets.findOne({ _id: booking.ticketId, vendorEmail: req.user.email }));
-  if (!ticket) throw new HttpError(404, "We can't find this request.");
-  if (status === "accepted" && hasLeft(ticket)) throw new HttpError(409, "This trip has left.");
-
-  const answered = await bookings.findOneAndUpdate(
-    { _id, status: "pending" },
-    { $set: { status, updatedAt: new Date() } },
-    { returnDocument: "after" },
-  );
-  if (!answered) throw new HttpError(409, "This request is already answered or cancelled.");
-  const [details] = await withDetails([answered]);
-  res.json({ success: true, message, booking: details });
-};
-
-export const acceptBooking = answer("accepted", "Request accepted");
-export const rejectBooking = answer("rejected", "Request declined");

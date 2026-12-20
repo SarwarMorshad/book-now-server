@@ -1,6 +1,6 @@
 import { getCollections } from "../config/db.js";
 import { findIntent, openIntent, paysFor, recordPayment } from "../services/payments.js";
-import { hasLeft, onSale } from "../services/tickets.js";
+import { hasLeft } from "../services/tickets.js";
 import { HttpError } from "../utils/httpError.js";
 
 const findOwnBooking = async ({ body, user }) => {
@@ -9,20 +9,26 @@ const findOwnBooking = async ({ body, user }) => {
   return booking;
 };
 
+const CANT_PAY = {
+  paid: "This booking is already paid.",
+  cancelled: "You let these seats go. Choose your seats again.",
+  refunded: "This payment was refunded. Choose your seats again.",
+};
+
 export const createPaymentIntent = (stripe) => async (req, res) => {
   const booking = await findOwnBooking(req);
-  if (booking.status === "paid") throw new HttpError(409, "This booking is already paid.");
-  if (booking.status !== "accepted") throw new HttpError(409, "The vendor has not accepted this booking.");
-
+  if (booking.status !== "held") {
+    throw new HttpError(409, CANT_PAY[booking.status] ?? "These seats can't be paid for. Choose your seats again.");
+  }
   const intent = await openIntent(stripe, booking);
   // The card was charged earlier, but the browser closed before telling us.
   if (paysFor(intent, booking)) {
-    await recordPayment(booking, intent);
+    await recordPayment(stripe, booking, intent);
     throw new HttpError(409, "This booking is already paid. Your ticket is in My bookings.");
   }
-  const ticket = await getCollections().tickets.findOne({ ...(await onSale()), _id: booking.ticketId });
-  if (!ticket) throw new HttpError(409, "This trip is no longer on sale, so you can't pay for it.");
-  if (hasLeft(ticket)) throw new HttpError(409, "This trip has left, so you can't pay for it.");
+  if (booking.holdUntil <= new Date()) throw new HttpError(409, "Your time to pay ran out. Choose your seats again.");
+  const ticket = await getCollections().tickets.findOne({ _id: booking.ticketId });
+  if (!ticket || hasLeft(ticket)) throw new HttpError(409, "This trip has left, so you can't pay for it.");
   res.json({ success: true, clientSecret: intent.client_secret });
 };
 
@@ -33,7 +39,7 @@ export const confirmPayment = (stripe) => async (req, res) => {
   if (booking.status !== "paid" || booking.paymentIntentId !== paymentIntentId) {
     const intent = await findIntent(stripe, paymentIntentId);
     if (!paysFor(intent, booking)) throw new HttpError(400, "Stripe has no finished payment for this booking.");
-    await recordPayment(booking, intent);
+    await recordPayment(stripe, booking, intent);
   }
   res.json({ success: true, message: "Payment recorded" });
 };

@@ -1,12 +1,13 @@
 import { getCollections } from "../config/db.js";
 import { HttpError } from "../utils/httpError.js";
+import { keepsSeats } from "./bookings.js";
 import { planOf, seatNames } from "./classes.js";
 
-/** For each trip, the names of the seats that are requested, accepted or paid, and how many bookings hold them. */
-const seatUse = async (ticketIds, session) => {
+/** For each trip, the names of the seats that are held or paid, and how many bookings keep them. */
+const seatUse = async (ticketIds, session, except) => {
   const bookings = await getCollections()
     .bookings.find(
-      { ticketId: { $in: ticketIds }, status: { $ne: "rejected" } },
+      { ticketId: { $in: ticketIds }, _id: { $ne: except }, ...keepsSeats() },
       { projection: { ticketId: 1, selectedSeats: 1 }, session },
     )
     .toArray();
@@ -19,7 +20,9 @@ const seatUse = async (ticketIds, session) => {
   return uses;
 };
 
-export const seatUseOf = async (ticketId, session) => (await seatUse([ticketId], session)).get(ticketId.toString());
+/** `except` leaves one booking out, to check whether its seats are still free. */
+export const seatUseOf = async (ticketId, session, except) =>
+  (await seatUse([ticketId], session, except)).get(ticketId.toString());
 
 /** Adds how many places a trip has (`seats`) and how many are free (`quantity`), for each class and in all. */
 export const withSeats = async (tickets) => {

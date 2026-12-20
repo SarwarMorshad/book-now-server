@@ -1,5 +1,25 @@
 import { getCollections } from "../config/db.js";
-import { PUBLIC_FIELDS } from "./tickets.js";
+import { leavesAt, PUBLIC_FIELDS } from "./tickets.js";
+
+/** How long someone has to pay before their seats go back on sale. */
+export const HOLD_MINUTES = 15;
+// Seats stay kept a little longer than people are told, so a payment already under way still finds them.
+const GRACE = 2 * 60000;
+
+export const holdEnds = (ticket, now = new Date()) =>
+  new Date(Math.min(now.getTime() + HOLD_MINUTES * 60000, leavesAt(ticket).getTime()));
+
+/** A filter for the bookings that keep their seats: paid, or held and not run out. */
+export const keepsSeats = () => ({
+  $or: [{ status: "paid" }, { status: "held", holdUntil: { $gt: new Date(Date.now() - GRACE) } }],
+});
+
+/** A held booking whose time ran out reads as expired. Held ones tell how many seconds are left. */
+const shownStatus = ({ status, holdUntil }, now) => {
+  if (status !== "held") return { status };
+  const secondsLeft = Math.floor((holdUntil - now) / 1000);
+  return secondsLeft > 0 ? { status, secondsLeft } : { status: "expired" };
+};
 
 const byId = (list) => new Map(list.map((item) => [item._id.toString(), item]));
 
@@ -16,8 +36,10 @@ export const withDetails = async (bookings, { forTraveller = false } = {}) => {
   ]);
   const ticketOf = byId(ticketList);
   const userOf = byId(userList);
+  const now = new Date();
   return bookings.map((booking) => ({
     ...booking,
+    ...shownStatus(booking, now),
     ticket: ticketOf.get(booking.ticketId.toString()) ?? null,
     user: userOf.get(booking.userId.toString()) ?? null,
   }));
