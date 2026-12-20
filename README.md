@@ -63,6 +63,8 @@ All addresses start with `/api`. Send `Authorization: Bearer <token>` where a lo
 
 - Who someone is comes only from a Firebase token signed by Google, with a confirmed email address.
 - Roles and blocks are read from the database on every request, so a change counts at once.
+- Only the super admin can add or remove admins. Nobody can change the super admin through the API.
+  It is an admin with `isSuperAdmin: true`, set by hand in the `users` collection.
 - A booking is paid only when Stripe says the full amount arrived for that booking. It is recorded once.
 - Every field that is sent is checked, and fields that are not expected are dropped.
 - Errors never contain inner details, and the log never contains what people sent.
