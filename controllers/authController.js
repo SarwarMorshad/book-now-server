@@ -2,7 +2,15 @@ import { getCollections } from "../config/db.js";
 import { HttpError } from "../utils/httpError.js";
 import { createSession } from "../utils/session.js";
 
-const view = ({ _id, name, email, photoURL, role, createdAt }) => ({ _id, name, email, photoURL, role, createdAt });
+const view = ({ _id, name, email, photoURL, role, isSuperAdmin = false, createdAt }) => ({
+  _id,
+  name,
+  email,
+  photoURL,
+  role,
+  isSuperAdmin,
+  createdAt,
+});
 
 const DUPLICATE = 11000;
 const findByEmail = (email) => getCollections().users.findOne({ email }, { sort: { createdAt: 1 } });

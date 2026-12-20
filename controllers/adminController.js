@@ -56,11 +56,20 @@ export const getAllUsers = async (req, res) => {
 export const updateUserRole = async (req, res) => {
   // Otherwise the last admin could lock everyone out by mistake.
   if (req.ids.userId.equals(req.user._id)) throw new HttpError(400, "You can't change your own role.");
-  const { matchedCount } = await getCollections().users.updateOne(
-    { _id: req.ids.userId },
-    { $set: { role: req.body.role, updatedAt: new Date() } },
+  const { users } = getCollections();
+  const { role } = req.body;
+  const person = await users.findOne({ _id: req.ids.userId });
+  if (!person) throw new HttpError(404, "We can't find this person.");
+  if (person.isSuperAdmin) throw new HttpError(403, "The super admin can't be changed here.");
+  if ([role, person.role].includes("admin") && !req.user.isSuperAdmin) {
+    throw new HttpError(403, "Only the super admin can add or remove admins.");
+  }
+  // The role we just checked is in the filter, so a change made at the same moment can't slip through.
+  const { matchedCount } = await users.updateOne(
+    { _id: person._id, role: person.role, isSuperAdmin: { $ne: true } },
+    { $set: { role, updatedAt: new Date() } },
   );
-  if (!matchedCount) throw new HttpError(404, "We can't find this person.");
+  if (!matchedCount) throw new HttpError(409, "Someone else just changed this person. Load the page again.");
   res.json({ success: true, message: "Role changed" });
 };
 
