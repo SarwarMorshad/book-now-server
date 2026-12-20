@@ -13,14 +13,23 @@ beforeEach(async () => {
   trip = await s.addTicket(vendor);
 });
 
-const ask = (selectedSeats, { as = travellers[0], ticket = trip, classKey = ticket.classes[0].key } = {}) =>
-  s.call("POST", "/bookings", { as, body: { ticketId: ticket._id, classKey, selectedSeats } });
+const ask = (selectedSeats, { as = travellers[0], ticket = trip, classKey = ticket.classes[0].key, passport } = {}) =>
+  s.call("POST", "/bookings", {
+    as,
+    body: {
+      ticketId: ticket._id,
+      classKey,
+      selectedSeats,
+      passengers: selectedSeats.map((seat) => ({ name: `Rider ${seat}`, passport })),
+      phone: "+880 1711-000000",
+    },
+  });
 const statuses = (replies) => replies.map(({ status }) => status).sort();
 const shown = async (ticket = trip) => (await s.call("GET", `/tickets/${ticket._id}`)).body.ticket;
 const free = async () => (await shown()).quantity;
 const plan = async (ticket = trip) => (await s.call("GET", `/tickets/${ticket._id}/seats`)).body;
 const change = (body, ticket = trip) => s.call("PATCH", `/tickets/${ticket._id}`, { as: vendor, body });
-const answer = (word, booking) => s.call("PATCH", `/bookings/${booking._id}/${word}`, { as: vendor });
+const letGo = (booking, as = travellers[0]) => s.call("PATCH", `/bookings/${booking._id}/cancel`, { as });
 
 const TRIPS = [
   ["bus", [{ key: "busAc28", price: 30, units: 1 }], ["I3", "I4"]],
@@ -42,23 +51,37 @@ describe("seats", () => {
     });
   }
 
-  it("count as taken from the request on, and come back when it ends", async () => {
+  it("are held for 15 minutes, and come back when let go or when the time runs out", async () => {
     const { booking } = (await ask(["A1", "A2", "A3"])).body;
-    const { booking: other } = (await ask(["A9"])).body;
+    assert.ok(booking.secondsLeft > 890 && booking.secondsLeft <= 900, booking.secondsLeft);
+    assert.equal((await ask(["A9"], { as: travellers[1] })).status, 201);
     assert.equal(await free(), 56);
     assert.deepEqual((await plan()).taken.sort(), ["A1", "A2", "A3", "A9"]);
-    await s.call("PATCH", `/bookings/${other._id}/cancel`, { as: travellers[0] });
-    await answer("accept", booking);
-    assert.equal(await free(), 57);
-    const { booking: third } = (await ask(["A4"])).body;
-    await answer("reject", third);
-    assert.equal(await free(), 57);
-    assert.equal((await ask(["A4"])).status, 201);
+    await letGo(booking);
+    assert.equal(await free(), 59);
+    const { booking: next } = (await ask(["A4"])).body;
+    // Kept 2 minutes longer than people are told, for payments under way.
+    const late = (ms) =>
+      s.db.bookings.updateOne({ _id: new s.ObjectId(next._id) }, { $set: { holdUntil: new Date(Date.now() - ms) } });
+    await late(60000);
+    assert.equal(await free(), 58);
+    const [mine] = (await s.call("GET", "/bookings/my-bookings", { as: travellers[0] })).body.bookings;
+    assert.equal(mine.status, "expired");
+    await late(180000);
+    assert.equal(await free(), 59);
+    assert.equal((await ask(["A4"], { as: travellers[2] })).status, 201);
+  });
+
+  it("wait for one unpaid booking per person on a trip", async () => {
+    assert.equal((await ask(["A1"])).status, 201);
+    const again = await ask(["A2"]);
+    assert.equal(again.status, 409);
+    assert.match(again.body.message, /waiting for payment/);
+    assert.equal((await ask(["A2"], { ticket: await s.addTicket(vendor) })).status, 201);
   });
 
   it("stay taken once when paid", async () => {
     const { booking } = (await ask(["A1", "A2"])).body;
-    await answer("accept", booking);
     const body = { bookingId: booking._id };
     const start = await s.call("POST", "/payments/create-payment-intent", { as: travellers[0], body });
     const paymentIntentId = start.body.clientSecret.replace("_secret", "");
@@ -82,8 +105,8 @@ describe("travel classes", () => {
     const { booking } = (await ask(["A1", "A48"], { ticket, classKey: "train1Ac" })).body;
     assert.deepEqual([booking.totalPrice, booking.className, booking.quantity], [51, "1st class AC", 2]);
     // Coach A is 1st class, so it can't be had for the 2nd class price.
-    assert.equal((await ask(["A2"], { ticket, classKey: "train2" })).status, 400);
-    assert.equal((await ask(["C60"], { ticket, classKey: "train2" })).status, 201);
+    assert.equal((await ask(["A2"], { ticket, classKey: "train2", as: travellers[1] })).status, 400);
+    assert.equal((await ask(["C60"], { ticket, classKey: "train2", as: travellers[1] })).status, 201);
     const { classes, quantity, seats } = await shown(ticket);
     assert.deepEqual(
       classes.map(({ name, free: left }) => [name, left]),
@@ -102,6 +125,20 @@ describe("travel classes", () => {
     assert.deepEqual(classes[0].sections[0].rows[0], ["A1", "A2", null, "A3", "A4", "A5"]);
     const hidden = await s.addTicket(vendor, { verificationStatus: "pending" });
     assert.equal((await s.call("GET", `/tickets/${hidden._id}/seats`)).status, 404);
+  });
+
+  it("need a passport number for each passenger on a flight abroad only", async () => {
+    const abroad = await s.addTicket(vendor, {
+      transportType: "plane",
+      flightType: "international",
+      classes: [{ key: "economyInternational", price: 400, units: 5 }],
+    });
+    assert.equal((await ask(["5A", "5B"], { ticket: abroad })).status, 400);
+    assert.equal((await ask(["5A"], { ticket: abroad, passport: "a1" })).status, 400);
+    const { booking } = (await ask(["5A", "5B"], { ticket: abroad, passport: "ab1234567" })).body;
+    assert.deepEqual(booking.passengers[1], { name: "Rider 5B", passport: "AB1234567" });
+    const { booking: home } = (await ask(["A1"], { passport: "AB1234567" })).body;
+    assert.deepEqual(home.passengers, [{ name: "Rider A1" }]);
   });
 
   it("are put in order with the lowest price first in lists", async () => {
@@ -162,14 +199,11 @@ describe("a trip that has left", () => {
     return { departureDate: new Date(day), departureTime: time.slice(0, 5) };
   };
 
-  it("can't be requested, accepted or paid for", async () => {
+  it("can't be booked or paid for", async () => {
     const left = await s.addTicket(vendor, at(-2));
     assert.equal((await ask(["A1"], { ticket: left })).status, 409);
-    const waiting = await s.addBooking(travellers[0], left);
-    assert.equal((await answer("accept", waiting)).status, 409);
-    assert.equal((await answer("reject", waiting)).status, 200);
-    const accepted = await s.addBooking(travellers[0], left, { status: "accepted" });
-    const body = { bookingId: accepted._id };
+    const held = await s.addBooking(travellers[0], left);
+    const body = { bookingId: held._id };
     const pay = await s.call("POST", "/payments/create-payment-intent", { as: travellers[0], body });
     assert.equal(pay.status, 409);
   });

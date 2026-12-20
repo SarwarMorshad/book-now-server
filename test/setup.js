@@ -25,8 +25,10 @@ const fakeStripe = () => {
     intents.set(id, intent);
     return intent;
   };
+  const given = [];
   return {
     intents,
+    given,
     add,
     charge: (id) => {
       const intent = intents.get(id);
@@ -40,6 +42,16 @@ const fakeStripe = () => {
       retrieve: async (id) => {
         if (!intents.has(id)) throw Object.assign(new Error("No such payment"), { code: "resource_missing" });
         return intents.get(id);
+      },
+      cancel: async (id) => {
+        const intent = intents.get(id);
+        if (intent.status === "succeeded") throw new Error("This payment is finished.");
+        intent.status = "canceled";
+      },
+    },
+    refunds: {
+      create: async ({ payment_intent }, { idempotencyKey }) => {
+        if (!given.some((r) => r.key === idempotencyKey)) given.push({ key: idempotencyKey, payment_intent });
       },
     },
   };
@@ -125,7 +137,10 @@ export const startServer = async () => {
       quantity: 2,
       totalPrice: ticket.price * 2,
       selectedSeats: [],
-      status: "pending",
+      passengers: [],
+      phone: "01711000000",
+      status: "held",
+      holdUntil: new Date(Date.now() + 15 * 60000),
       createdAt: new Date(),
       ...fields,
     };
