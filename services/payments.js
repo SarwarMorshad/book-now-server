@@ -45,7 +45,7 @@ export const openIntent = async (stripe, booking) => {
   return intent;
 };
 
-/** Marks the booking as paid, takes the seats and keeps a record: all three or nothing, and only once. */
+/** Marks the booking as paid and keeps a record: both or nothing, and only once. */
 export const recordPayment = async (booking, intent) => {
   const { bookings, tickets, transactions } = getCollections();
   await inTransaction(async (session) => {
@@ -60,11 +60,7 @@ export const recordPayment = async (booking, intent) => {
       if (current?.status === "paid" && current.paymentIntentId === intent.id) return;
       throw new HttpError(409, "This booking can't be paid now.");
     }
-    const ticket = await tickets.findOneAndUpdate(
-      { _id: booking.ticketId },
-      { $inc: { quantity: -booking.quantity } },
-      { session },
-    );
+    const ticket = await tickets.findOne({ _id: booking.ticketId }, { session });
     await transactions.insertOne(
       {
         bookingId: booking._id,

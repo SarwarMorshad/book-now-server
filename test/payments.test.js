@@ -21,10 +21,9 @@ const confirm = (paymentIntentId, as = user, bookingId = booking._id) =>
   s.call("POST", "/payments/confirm-payment", { as, body: { bookingId, paymentIntentId } });
 const idOf = (reply) => reply.body.clientSecret.replace("_secret", "");
 
-/** How the booking, the seats and the records look now. */
+/** How the booking and the records look now. */
 const state = async () => [
   (await s.db.bookings.findOne({ _id: booking._id })).status,
-  (await s.db.tickets.findOne({ _id: ticket._id })).quantity,
   await s.db.transactions.countDocuments({ bookingId: booking._id }),
 ];
 
@@ -33,10 +32,10 @@ describe("paying", () => {
     const id = idOf(await start());
     assert.equal(s.stripe.intents.get(id).amount, 2500);
     assert.equal((await confirm(id)).status, 400);
-    assert.deepEqual(await state(), ["accepted", 20, 0]);
+    assert.deepEqual(await state(), ["accepted", 0]);
     s.stripe.charge(id);
     assert.equal((await confirm(id)).status, 200);
-    assert.deepEqual(await state(), ["paid", 18, 1]);
+    assert.deepEqual(await state(), ["paid", 1]);
     const { body } = await s.call("GET", "/payments/transactions", { as: user });
     assert.equal(body.transactions[0].ticketTitle, ticket.title);
     assert.equal((await s.call("GET", "/payments/transactions", { as: stranger })).body.transactions.length, 0);
@@ -58,7 +57,7 @@ describe("paying", () => {
       "not an id": { $ne: null },
     };
     for (const [name, id] of Object.entries(fakes)) assert.equal((await confirm(id)).status, 400, name);
-    assert.deepEqual(await state(), ["accepted", 20, 0]);
+    assert.deepEqual(await state(), ["accepted", 0]);
   });
 
   it("is only for your own, accepted booking", async () => {
@@ -85,7 +84,7 @@ describe("paying", () => {
       [200, 200, 200, 200],
     );
     assert.equal((await confirm(id)).status, 200);
-    assert.deepEqual(await state(), ["paid", 18, 1]);
+    assert.deepEqual(await state(), ["paid", 1]);
     assert.equal((await start()).status, 409);
   });
 
@@ -93,7 +92,7 @@ describe("paying", () => {
     s.stripe.charge(idOf(await start()));
     const again = await start();
     assert.equal(again.status, 409);
-    assert.deepEqual(await state(), ["paid", 18, 1]);
+    assert.deepEqual(await state(), ["paid", 1]);
   });
 
   it("starts over after a cancelled Stripe payment", async () => {
@@ -109,10 +108,10 @@ describe("paying", () => {
     const clash = { bookingId: booking._id, note: "already here" };
     await s.db.transactions.insertOne(clash);
     assert.equal((await confirm(id)).status, 500);
-    assert.deepEqual(await state(), ["accepted", 20, 1]);
+    assert.deepEqual(await state(), ["accepted", 1]);
     await s.db.transactions.deleteOne({ _id: clash._id });
     log.mock.restore();
     assert.equal((await confirm(id)).status, 200);
-    assert.deepEqual(await state(), ["paid", 18, 1]);
+    assert.deepEqual(await state(), ["paid", 1]);
   });
 });
