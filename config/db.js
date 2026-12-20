@@ -9,12 +9,13 @@ const uriFromEnv = () => {
   return `mongodb+srv://${encodeURIComponent(DB_USER)}:${encodeURIComponent(DB_PASSWORD)}@${DB_CLUSTER}/?retryWrites=true&w=majority`;
 };
 
-// These stop two requests at the same moment from making the same person or payment twice.
+// The unique ones stop two requests at the same moment from making the same person or payment twice.
 const createIndexes = async () => {
-  const { users, transactions } = getCollections();
+  const { users, bookings, transactions } = getCollections();
   const results = await Promise.allSettled([
     users.createIndex({ email: 1 }, { unique: true }),
     transactions.createIndex({ bookingId: 1 }, { unique: true }),
+    bookings.createIndex({ ticketId: 1 }),
   ]);
   for (const { reason } of results) {
     // Old data can hold duplicates. Keep running without the index until they are cleaned up.
