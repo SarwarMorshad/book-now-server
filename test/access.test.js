@@ -18,8 +18,7 @@ const NEW_TICKET = {
   fromLocation: "Dhaka",
   toLocation: "Khulna",
   transportType: "bus",
-  price: 10,
-  quantity: 30,
+  classes: [{ key: "busNonAc", price: 10 }],
   departureDate: "2030-05-01",
   departureTime: "08:00",
   perks: ["AC"],
@@ -59,7 +58,13 @@ describe("bookings", () => {
     const ticket = await s.addTicket(vendor);
     const reply = await s.call("POST", "/bookings", {
       as: user,
-      body: { ticketId: ticket._id, quantity: 3, selectedSeats: [1, 2, 3], totalPrice: 1, status: "paid" },
+      body: {
+        ticketId: ticket._id,
+        classKey: "train2",
+        selectedSeats: ["A1", "A2", "A3"],
+        totalPrice: 1,
+        status: "paid",
+      },
     });
     assert.equal(reply.status, 201);
     assert.deepEqual([reply.body.booking.totalPrice, reply.body.booking.status], [37.5, "pending"]);
@@ -67,24 +72,26 @@ describe("bookings", () => {
   });
 
   it("reject seat numbers and amounts that make no sense", async () => {
-    const bus = await s.addTicket(vendor, { transportType: "bus" });
-    const book = (body) => s.call("POST", "/bookings", { as: user, body: { ticketId: bus._id, ...body } });
+    const trip = await s.addTicket(vendor);
+    const book = (body) =>
+      s.call("POST", "/bookings", { as: user, body: { ticketId: trip._id, classKey: "train2", ...body } });
     const bad = [
-      { quantity: 0 },
-      { quantity: -2 },
-      { quantity: 1.5 },
-      { quantity: 11 },
-      { quantity: "2" },
-      { quantity: 1 },
-      { quantity: 2, selectedSeats: [4] },
-      { quantity: 2, selectedSeats: [4, 4] },
-      { quantity: 1, selectedSeats: [41] },
-      { quantity: 1, ticketId: { $ne: null } },
-      { quantity: 1, ticketId: "abc" },
+      {},
+      { selectedSeats: [] },
+      { selectedSeats: "A1" },
+      { selectedSeats: [4] },
+      { selectedSeats: ["A4", "A4"] },
+      { selectedSeats: ["A61"] },
+      { selectedSeats: ["B1"] },
+      { selectedSeats: Array.from({ length: 11 }, (_, i) => `A${i + 1}`) },
+      { selectedSeats: ["A1"], classKey: "train1" },
+      { selectedSeats: ["A1"], classKey: { $ne: null } },
+      { selectedSeats: ["A1"], ticketId: { $ne: null } },
+      { selectedSeats: ["A1"], ticketId: "abc" },
     ];
     for (const body of bad) assert.equal((await book(body)).status, 400, JSON.stringify(body));
-    assert.equal((await book({ quantity: 2, selectedSeats: [4, 5] })).status, 201);
-    assert.equal((await book({ quantity: 1, selectedSeats: [5] })).status, 409);
+    assert.equal((await book({ selectedSeats: ["A4", "A5"] })).status, 201);
+    assert.equal((await book({ selectedSeats: ["A5"] })).status, 409);
   });
 });
 
@@ -130,10 +137,20 @@ describe("tickets", () => {
       ["pending", false, vendor.name],
     );
     for (const bad of [
-      { price: -1 },
-      { price: "x" },
-      { quantity: 41 },
-      { quantity: 0 },
+      { classes: [] },
+      { classes: [{ key: "busNonAc", price: -1 }] },
+      { classes: [{ key: "busNonAc", price: "x" }] },
+      {
+        classes: [
+          { key: "busNonAc", price: 10 },
+          { key: "busAc40", price: 20 },
+        ],
+      },
+      { classes: [{ key: "train2", price: 10 }] },
+      { classes: [{ key: "constructor", price: 10 }] },
+      { transportType: "train", classes: [{ key: "train2", price: 10, units: 7 }] },
+      { transportType: "train", classes: [{ key: "train2", price: 10, units: 0 }] },
+      { transportType: "plane", classes: [{ key: "first", price: 10, units: 2 }] },
       { transportType: "rocket" },
       { departureTime: "25:00" },
       { departureDate: "soon" },
@@ -209,8 +226,12 @@ describe("admin", () => {
     assert.equal((await s.call("PATCH", `/bookings/${booking._id}/accept`, { as: bad })).status, 403);
     assert.equal((await s.call("GET", `/tickets/${ticket._id}`)).status, 404);
     assert.equal(
-      (await s.call("POST", "/bookings", { as: user, body: { ticketId: ticket._id, quantity: 1, selectedSeats: [1] } }))
-        .status,
+      (
+        await s.call("POST", "/bookings", {
+          as: user,
+          body: { ticketId: ticket._id, classKey: "train2", selectedSeats: ["A1"] },
+        })
+      ).status,
       404,
     );
     for (const path of ["/tickets", "/tickets/latest", "/tickets/advertised"]) {

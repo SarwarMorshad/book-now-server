@@ -1,13 +1,13 @@
 import { getCollections, inTransaction } from "../config/db.js";
 import { withDetails } from "../services/bookings.js";
-import { checkChoice, seatCount, seatUseOf } from "../services/seats.js";
+import { checkChoice, seatUseOf } from "../services/seats.js";
 import { hasLeft, onSale } from "../services/tickets.js";
 import { HttpError } from "../utils/httpError.js";
 
 const NEWEST = { createdAt: -1 };
 
 export const createBooking = async (req, res) => {
-  const { ticketId, quantity, selectedSeats } = req.body;
+  const { ticketId, classKey, selectedSeats } = req.body;
   const { tickets, bookings } = getCollections();
   const now = new Date();
   const forSale = { ...(await onSale()), _id: ticketId };
@@ -18,13 +18,17 @@ export const createBooking = async (req, res) => {
     const ticket = await tickets.findOneAndUpdate(forSale, { $inc: { requestCount: 1 } }, { session });
     if (!ticket) throw new HttpError(404, "This trip is not on sale.");
     if (hasLeft(ticket)) throw new HttpError(409, "This trip has left.");
-    checkChoice(ticket, await seatUseOf(ticketId, session), req.body);
+    const { name, price, item } = checkChoice(ticket, await seatUseOf(ticketId, session), req.body);
 
     const request = {
       userId: req.user._id,
       ticketId,
-      quantity,
-      totalPrice: ticket.price * quantity,
+      classKey,
+      // Kept with the booking, so it reads the same whatever happens to the trip later.
+      className: name,
+      item,
+      quantity: selectedSeats.length,
+      totalPrice: price * selectedSeats.length,
       selectedSeats,
       status: "pending",
       createdAt: now,
@@ -35,15 +39,6 @@ export const createBooking = async (req, res) => {
   });
   const [details] = await withDetails([booking], { forTraveller: true });
   res.status(201).json({ success: true, message: "Request sent to the vendor.", booking: details });
-};
-
-/** What the seat plan needs: how many seats to draw, and which are taken. */
-export const getBookedSeats = async (req, res) => {
-  const { ticketId } = req.ids;
-  const ticket = await getCollections().tickets.findOne({ _id: ticketId });
-  if (!ticket) throw new HttpError(404, "This trip is not on sale.");
-  const use = await seatUseOf(ticketId);
-  res.json({ success: true, seatCount: seatCount(ticket, use), bookedSeats: use.taken });
 };
 
 export const getUserBookings = async (req, res) => {

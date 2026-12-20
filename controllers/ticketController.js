@@ -1,5 +1,6 @@
 import { getCollections, inTransaction } from "../config/db.js";
-import { checkOffer, seatUseOf, withFreeSeats } from "../services/seats.js";
+import { classGuide, planOf, sameSeats, withClasses } from "../services/classes.js";
+import { seatUseOf, withSeats } from "../services/seats.js";
 import { PUBLIC_FIELDS, onSale } from "../services/tickets.js";
 import { HttpError } from "../utils/httpError.js";
 
@@ -7,7 +8,7 @@ const NEWEST = { createdAt: -1 };
 const SORTS = { "price-low": { price: 1 }, "price-high": { price: -1 }, date: { departureDate: 1 } };
 
 const listOnSale = async ({ filter = {}, sort = NEWEST, limit = 0 } = {}) =>
-  withFreeSeats(
+  withSeats(
     await getCollections()
       .tickets.find({ ...(await onSale()), ...filter }, { projection: PUBLIC_FIELDS })
       .sort(sort)
@@ -40,7 +41,17 @@ export const getTicketById = async (req, res) => {
   res.json({ success: true, ticket });
 };
 
+/** The seat plan, for anyone. People choose seats before they log in. */
+export const getSeatPlan = async (req, res) => {
+  const ticket = await getCollections().tickets.findOne({ ...(await onSale()), _id: req.ids.ticketId });
+  if (!ticket) throw new HttpError(404, "This trip is not on sale.");
+  const { taken } = await seatUseOf(ticket._id);
+  res.json({ success: true, classes: planOf(ticket), taken: [...taken] });
+};
+
 // Vendor
+
+export const getClassGuide = (req, res) => res.json({ success: true, classes: classGuide() });
 
 const findOwnTicket = async ({ ids, user }) => {
   const ticket = await getCollections().tickets.findOne({ _id: ids.ticketId, vendorEmail: user.email });
@@ -51,15 +62,13 @@ const findOwnTicket = async ({ ids, user }) => {
 
 export const getVendorTickets = async (req, res) => {
   const tickets = await getCollections().tickets.find({ vendorEmail: req.user.email }).sort(NEWEST).toArray();
-  res.json({ success: true, count: tickets.length, tickets });
+  res.json({ success: true, count: tickets.length, tickets: await withSeats(tickets) });
 };
 
 export const addTicket = async (req, res) => {
-  if (req.body.quantity < 1) throw new HttpError(400, "Enter the number of seats.");
-  checkOffer(req.body);
   const now = new Date();
   const ticket = {
-    ...req.body,
+    ...withClasses(req.body),
     vendorName: req.user.name,
     vendorEmail: req.user.email,
     verificationStatus: "pending",
@@ -71,23 +80,20 @@ export const addTicket = async (req, res) => {
   res.status(201).json({ success: true, message: "Sent. An admin will check it soon.", ticket });
 };
 
-/** Keeps the promises made to people who already have seats on this trip. */
-const checkChanges = (before, after, use) => {
-  if (after.transportType !== before.transportType && use.held + use.sold) {
-    throw new HttpError(409, "People have booked seats, so you can't change how they travel.");
-  }
-  if (after.quantity !== before.quantity || after.transportType !== before.transportType) checkOffer(after, use);
-};
-
 export const updateTicket = async (req, res) => {
   const { _id } = await findOwnTicket(req);
-  const changes = { ...req.body, updatedAt: new Date() };
+  const { tickets } = getCollections();
   const ticket = await inTransaction(async (session) => {
-    const before = await getCollections().tickets.findOneAndUpdate({ _id }, { $set: changes }, { session });
+    // Nobody can request seats while this runs. See createBooking.
+    const before = await tickets.findOneAndUpdate({ _id }, { $inc: { requestCount: 1 } }, { session });
     if (!before) throw new HttpError(404, "We can't find this ticket.");
-    // An error here also undoes the change above.
-    checkChanges(before, { ...before, ...changes }, await seatUseOf(_id, session));
-    return { ...before, ...changes };
+    const after = withClasses({ ...before, ...req.body });
+    if (!sameSeats(before, after) && (await seatUseOf(_id, session)).bookings) {
+      throw new HttpError(409, "People have booked seats, so you can't change the classes or the number of seats.");
+    }
+    const { flightType, classes, price } = after;
+    const changes = { ...req.body, flightType, classes, price, updatedAt: new Date() };
+    return tickets.findOneAndUpdate({ _id }, { $set: changes }, { returnDocument: "after", session });
   });
   res.json({ success: true, message: "Changes saved", ticket });
 };
