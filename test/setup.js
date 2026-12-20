@@ -1,0 +1,151 @@
+import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
+import { ObjectId } from "mongodb";
+import { MongoMemoryReplSet } from "mongodb-memory-server-core";
+import { createApp } from "../app.js";
+import { closeDB, connectDB, getCollections } from "../config/db.js";
+import { createTokenVerifier } from "../utils/firebaseToken.js";
+import { createSession } from "../utils/session.js";
+
+const PROJECT = "test-project";
+const ISSUER = `https://securetoken.google.com/${PROJECT}`;
+
+/** Stands in for Stripe: keeps payments in memory and can pretend a card was charged. */
+const fakeStripe = () => {
+  const intents = new Map();
+  const byKey = new Map();
+  const add = (fields) => {
+    const id = `pi_${intents.size + 1}`;
+    const intent = {
+      id,
+      client_secret: `${id}_secret`,
+      status: "requires_payment_method",
+      amount_received: 0,
+      ...fields,
+    };
+    intents.set(id, intent);
+    return intent;
+  };
+  return {
+    intents,
+    add,
+    charge: (id) => {
+      const intent = intents.get(id);
+      Object.assign(intent, { status: "succeeded", amount_received: intent.amount });
+    },
+    paymentIntents: {
+      create: async (fields, { idempotencyKey }) => {
+        if (!byKey.has(idempotencyKey)) byKey.set(idempotencyKey, add(fields));
+        return byKey.get(idempotencyKey);
+      },
+      retrieve: async (id) => {
+        if (!intents.has(id)) throw Object.assign(new Error("No such payment"), { code: "resource_missing" });
+        return intents.get(id);
+      },
+    },
+  };
+};
+
+/** A real server with its own empty database in memory. Nothing here can reach the real one. */
+export const startServer = async () => {
+  process.env.JWT_SECRET = "only-for-tests-only-for-tests-only-for-tests";
+  const mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
+  await connectDB({ uri: mongo.getUri(), name: "test" });
+
+  const good = await generateKeyPair("RS256");
+  const other = await generateKeyPair("RS256");
+  const keys = createLocalJWKSet({ keys: [{ ...(await exportJWK(good.publicKey)), kid: "good", alg: "RS256" }] });
+  const stripe = fakeStripe();
+  const app = createApp({ verifyIdToken: createTokenVerifier({ projectId: PROJECT, keys }), stripe });
+  const server = await new Promise((resolve) => {
+    const running = app.listen(0, "127.0.0.1", () => resolve(running));
+  });
+  const address = `http://127.0.0.1:${server.address().port}/api`;
+
+  const call = async (method, path, { as, token, body, headers } = {}) => {
+    const auth = token ?? (as && (await createSession(as._id)));
+    const response = await fetch(address + path, {
+      method,
+      headers: { "content-type": "application/json", ...(auth && { authorization: `Bearer ${auth}` }), ...headers },
+      body: typeof body === "string" ? body : body && JSON.stringify(body),
+    });
+    return { status: response.status, body: await response.json() };
+  };
+
+  const idToken = (claims = {}, { forged = false, issuer = ISSUER, audience = PROJECT, expires = "1h" } = {}) =>
+    new SignJWT({ email: "rafi@example.com", email_verified: true, name: "Rafi", ...claims })
+      .setProtectedHeader({ alg: "RS256", kid: "good" })
+      .setSubject(claims.sub ?? "firebase-rafi")
+      .setIssuer(issuer)
+      .setAudience(audience)
+      .setIssuedAt()
+      .setExpirationTime(expires)
+      .sign((forged ? other : good).privateKey);
+
+  let people = 0;
+  const addUser = async (fields = {}) => {
+    people += 1;
+    const user = {
+      name: `Person ${people}`,
+      email: `p${people}@example.com`,
+      photoURL: "",
+      role: "user",
+      isFraud: false,
+      createdAt: new Date(),
+      ...fields,
+    };
+    await getCollections().users.insertOne(user);
+    return user;
+  };
+  const addTicket = async (vendor, fields = {}) => {
+    const ticket = {
+      title: "Night coach",
+      fromLocation: "Dhaka",
+      toLocation: "Sylhet",
+      transportType: "train",
+      price: 12.5,
+      quantity: 20,
+      departureDate: new Date("2030-01-01"),
+      departureTime: "09:30",
+      perks: [],
+      imageUrl: "",
+      vendorName: vendor.name,
+      vendorEmail: vendor.email,
+      verificationStatus: "approved",
+      isAdvertised: false,
+      createdAt: new Date(),
+      ...fields,
+    };
+    await getCollections().tickets.insertOne(ticket);
+    return ticket;
+  };
+  const addBooking = async (user, ticket, fields = {}) => {
+    const booking = {
+      userId: user._id,
+      ticketId: ticket._id,
+      quantity: 2,
+      totalPrice: ticket.price * 2,
+      selectedSeats: [],
+      status: "pending",
+      createdAt: new Date(),
+      ...fields,
+    };
+    await getCollections().bookings.insertOne(booking);
+    return booking;
+  };
+
+  return {
+    call,
+    stripe,
+    idToken,
+    addUser,
+    addTicket,
+    addBooking,
+    ObjectId,
+    db: getCollections(),
+    stop: async () => {
+      await new Promise((resolve) => server.close(resolve));
+      await closeDB();
+      await mongo.stop();
+    },
+  };
+};

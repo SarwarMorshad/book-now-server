@@ -1,57 +1,47 @@
-import { MongoClient, ServerApiVersion } from "mongodb";
-import dotenv from "dotenv";
+import dns from "node:dns";
+import { MongoClient } from "mongodb";
 
-dotenv.config();
-
-// Construct MongoDB URI
-const uri = `mongodb+srv://${process.env.DB_USER}:${process.env.DB_PASSWORD}@${process.env.DB_CLUSTER}/${process.env.DB_NAME}?retryWrites=true&w=majority&appName=Cluster0`;
-
-// Create MongoDB client
-const client = new MongoClient(uri, {
-  serverApi: {
-    version: ServerApiVersion.v1,
-    strict: true,
-    deprecationErrors: true,
-  },
-});
-
+let client;
 let db;
 
-// Connect to MongoDB
-export const connectDB = async () => {
-  try {
-    await client.connect();
-    db = client.db(process.env.DB_NAME);
-    console.log("✅ Successfully connected to MongoDB!");
-    console.log(`📦 Database: ${process.env.DB_NAME}`);
+const uriFromEnv = () => {
+  const { DB_USER, DB_PASSWORD, DB_CLUSTER } = process.env;
+  return `mongodb+srv://${encodeURIComponent(DB_USER)}:${encodeURIComponent(DB_PASSWORD)}@${DB_CLUSTER}/?retryWrites=true&w=majority`;
+};
 
-    // Verify connection
-    await db.command({ ping: 1 });
-    console.log("✅ Database connection verified!");
-  } catch (error) {
-    console.error("❌ MongoDB connection error:", error);
-    console.error("💡 Check your credentials and network access");
-    process.exit(1);
+// These stop two requests at the same moment from making the same person or payment twice.
+const createIndexes = async () => {
+  const { users, transactions } = getCollections();
+  const results = await Promise.allSettled([
+    users.createIndex({ email: 1 }, { unique: true }),
+    transactions.createIndex({ bookingId: 1 }, { unique: true }),
+  ]);
+  for (const { reason } of results) {
+    // Old data can hold duplicates. Keep running without the index until they are cleaned up.
+    if (reason) console.warn("Index not created:", reason.codeName);
   }
 };
 
-// Get database instance
-export const getDB = () => {
-  if (!db) {
-    throw new Error("Database not initialized. Call connectDB first.");
-  }
-  return db;
+export const connectDB = async ({ uri = uriFromEnv(), name = process.env.DB_NAME } = {}) => {
+  // Some computers cannot look up Atlas addresses with their own DNS. See .env.example.
+  if (process.env.DNS_SERVERS) dns.setServers(process.env.DNS_SERVERS.split(","));
+  client = new MongoClient(uri);
+  await client.connect();
+  db = client.db(name);
+  await createIndexes();
 };
 
-// Get all collections - THIS WAS MISSING!
+export const closeDB = () => client.close();
+
 export const getCollections = () => {
-  const database = getDB();
+  if (!db) throw new Error("Call connectDB first.");
   return {
-    users: database.collection("users"),
-    tickets: database.collection("tickets"),
-    bookings: database.collection("bookings"),
-    transactions: database.collection("transactions"),
+    users: db.collection("users"),
+    tickets: db.collection("tickets"),
+    bookings: db.collection("bookings"),
+    transactions: db.collection("transactions"),
   };
 };
 
-export { client };
+/** Runs `work(session)` so that all of its writes are saved, or none of them. */
+export const inTransaction = (work) => client.withSession((session) => session.withTransaction(() => work(session)));

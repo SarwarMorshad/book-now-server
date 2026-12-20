@@ -1,146 +1,53 @@
-import { ObjectId } from "mongodb";
 import { getCollections } from "../config/db.js";
-import { generateToken } from "../utils/generateToken.js";
+import { HttpError } from "../utils/httpError.js";
+import { createSession } from "../utils/session.js";
 
-// Register or Login User (Firebase handles authentication)
-export const registerOrLoginUser = async (req, res) => {
+const view = ({ _id, name, email, photoURL, role, createdAt }) => ({ _id, name, email, photoURL, role, createdAt });
+
+const DUPLICATE = 11000;
+const findByEmail = (email) => getCollections().users.findOne({ email }, { sort: { createdAt: 1 } });
+
+const register = async ({ uid, email, name, photoURL }) => {
+  const now = new Date();
+  const user = {
+    name: name?.trim().slice(0, 80) || email.split("@")[0],
+    email,
+    photoURL: photoURL ?? "",
+    firebaseUid: uid,
+    role: "user",
+    isFraud: false,
+    createdAt: now,
+    updatedAt: now,
+  };
   try {
-    console.log("=== AUTH REQUEST ===");
-    console.log("Body:", req.body);
-
-    const { name, email, photoURL, firebaseUid } = req.body;
-
-    if (!email) {
-      return res.status(400).json({
-        success: false,
-        message: "Email is required",
-      });
-    }
-
-    const { users } = getCollections();
-
-    console.log("Looking for user with email:", email);
-
-    // Check if user exists
-    let user = await users.findOne({ email });
-
-    console.log("User found:", !!user);
-
-    if (user) {
-      // User exists - login
-      const token = generateToken(user);
-
-      console.log("Login successful for:", email);
-
-      return res.status(200).json({
-        success: true,
-        message: "Login successful",
-        token,
-        user: {
-          _id: user._id,
-          name: user.name,
-          email: user.email,
-          photoURL: user.photoURL,
-          role: user.role,
-          createdAt: user.createdAt,
-        },
-      });
-    }
-
-    // User doesn't exist - register
-    const newUser = {
-      name: name || "User",
-      email,
-      photoURL: photoURL || "",
-      firebaseUid: firebaseUid || null,
-      role: "user", // Default role
-      isFraud: false,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    };
-
-    console.log("Creating new user:", newUser);
-
-    const result = await users.insertOne(newUser);
-    newUser._id = result.insertedId;
-
-    const token = generateToken(newUser);
-
-    console.log("Registration successful for:", email);
-
-    return res.status(201).json({
-      success: true,
-      message: "Registration successful",
-      token,
-      user: {
-        _id: newUser._id,
-        name: newUser.name,
-        email: newUser.email,
-        photoURL: newUser.photoURL,
-        role: newUser.role,
-        createdAt: newUser.createdAt,
-      },
-    });
+    await getCollections().users.insertOne(user);
+    return user;
   } catch (error) {
-    console.error("Auth error:", error);
-    return res.status(500).json({
-      success: false,
-      message: "Authentication failed",
-      error: error.message,
-    });
+    // Another request made this person a moment ago.
+    if (error.code === DUPLICATE) return findByEmail(email);
+    throw error;
   }
 };
 
-// Update User Profile
-export const updateUserProfile = async (req, res) => {
-  try {
-    const userId = req.user.userId;
-    const { name, photoURL } = req.body;
+/** Who someone is comes only from the token Firebase signed, never from anything else in the request. */
+export const logIn = (verifyIdToken) => async (req, res) => {
+  const person = await verifyIdToken(req.body.idToken);
+  if (!person.emailConfirmed) throw new HttpError(403, "Confirm your email address first. We sent you a link.");
 
-    console.log("=== UPDATE PROFILE ===");
-    console.log("User ID:", userId);
-    console.log("New data:", { name, photoURL });
-
-    const { users } = getCollections();
-
-    // Update user in database
-    const result = await users.updateOne(
-      { _id: new ObjectId(userId) },
-      {
-        $set: {
-          name: name,
-          photoURL: photoURL,
-          updatedAt: new Date(),
-        },
-      }
-    );
-
-    if (result.modifiedCount === 0) {
-      return res.status(404).json({
-        success: false,
-        message: "User not found or no changes made",
-      });
-    }
-
-    // Get updated user
-    const updatedUser = await users.findOne(
-      { _id: new ObjectId(userId) },
-      { projection: { firebaseUid: 0 } }
-    );
-
-    console.log("Profile updated successfully");
-
-    res.status(200).json({
-      success: true,
-      message: "Profile updated successfully",
-      user: updatedUser,
-    });
-  } catch (error) {
-    console.error("Update profile error:", error);
-    return res.status(500).json({
-      success: false,
-      message: "Failed to update profile",
-      error: error.message,
-    });
+  const known = await findByEmail(person.email);
+  if (known && known.firebaseUid !== person.uid) {
+    await getCollections().users.updateOne({ _id: known._id }, { $set: { firebaseUid: person.uid } });
   }
+  const user = known ?? (await register(person));
+  res.status(known ? 200 : 201).json({ success: true, token: await createSession(user._id), user: view(user) });
+};
+
+export const updateProfile = async (req, res) => {
+  const { name, photoURL } = req.body;
+  const user = await getCollections().users.findOneAndUpdate(
+    { _id: req.user._id },
+    { $set: { name, photoURL, updatedAt: new Date() } },
+    { returnDocument: "after" },
+  );
+  res.json({ success: true, message: "Profile saved", user: view(user) });
 };

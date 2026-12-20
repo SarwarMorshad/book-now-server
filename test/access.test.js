@@ -1,0 +1,237 @@
+import assert from "node:assert/strict";
+import { after, before, describe, it, mock } from "node:test";
+import { startServer } from "./setup.js";
+
+let s, user, stranger, vendor, rival, admin;
+before(async () => {
+  s = await startServer();
+  user = await s.addUser();
+  stranger = await s.addUser();
+  vendor = await s.addUser({ role: "vendor" });
+  rival = await s.addUser({ role: "vendor" });
+  admin = await s.addUser({ role: "admin" });
+});
+after(() => s.stop());
+
+const NEW_TICKET = {
+  title: "Morning bus",
+  fromLocation: "Dhaka",
+  toLocation: "Khulna",
+  transportType: "bus",
+  price: 10,
+  quantity: 30,
+  departureDate: "2030-05-01",
+  departureTime: "08:00",
+  perks: ["AC"],
+  imageUrl: "",
+};
+
+describe("bookings", () => {
+  it("can be opened by the traveller, the vendor and an admin only", async () => {
+    const booking = await s.addBooking(user, await s.addTicket(vendor));
+    const open = async (as) => (await s.call("GET", `/bookings/${booking._id}`, { as })).status;
+    assert.deepEqual(
+      [await open(user), await open(vendor), await open(admin), await open(stranger), await open(rival)],
+      [200, 200, 200, 404, 404],
+    );
+  });
+
+  it("can be cancelled by the traveller only, and only while waiting", async () => {
+    const ticket = await s.addTicket(vendor);
+    const booking = await s.addBooking(user, ticket);
+    assert.equal((await s.call("PATCH", `/bookings/${booking._id}/cancel`, { as: stranger })).status, 404);
+    assert.equal((await s.call("PATCH", `/bookings/${booking._id}/cancel`, { as: user })).status, 200);
+    const accepted = await s.addBooking(user, ticket, { status: "accepted" });
+    assert.equal((await s.call("PATCH", `/bookings/${accepted._id}/cancel`, { as: user })).status, 409);
+  });
+
+  it("can be answered once, by the vendor who sells it", async () => {
+    const booking = await s.addBooking(user, await s.addTicket(vendor));
+    const accept = async (as) => (await s.call("PATCH", `/bookings/${booking._id}/accept`, { as })).status;
+    assert.deepEqual(
+      [await accept(user), await accept(rival), await accept(vendor), await accept(vendor)],
+      [403, 404, 200, 409],
+    );
+    assert.equal((await s.call("PATCH", `/bookings/${booking._id}/reject`, { as: vendor })).status, 409);
+  });
+
+  it("take the price from the trip, not from the browser", async () => {
+    const ticket = await s.addTicket(vendor);
+    const reply = await s.call("POST", "/bookings", {
+      as: user,
+      body: { ticketId: ticket._id, quantity: 3, totalPrice: 1, status: "paid" },
+    });
+    assert.equal(reply.status, 201);
+    assert.deepEqual([reply.body.booking.totalPrice, reply.body.booking.status], [37.5, "pending"]);
+    assert.equal(reply.body.booking.ticket.vendorEmail, undefined);
+  });
+
+  it("reject seat numbers and amounts that make no sense", async () => {
+    const bus = await s.addTicket(vendor, { transportType: "bus" });
+    const book = (body) => s.call("POST", "/bookings", { as: user, body: { ticketId: bus._id, ...body } });
+    const bad = [
+      { quantity: 0 },
+      { quantity: -2 },
+      { quantity: 1.5 },
+      { quantity: 11 },
+      { quantity: "2" },
+      { quantity: 1 },
+      { quantity: 2, selectedSeats: [4] },
+      { quantity: 2, selectedSeats: [4, 4] },
+      { quantity: 1, selectedSeats: [41] },
+      { quantity: 1, ticketId: { $ne: null } },
+      { quantity: 1, ticketId: "abc" },
+    ];
+    for (const body of bad) assert.equal((await book(body)).status, 400, JSON.stringify(body));
+    assert.equal((await book({ quantity: 2, selectedSeats: [4, 5] })).status, 201);
+    assert.equal((await book({ quantity: 1, selectedSeats: [5] })).status, 409);
+  });
+});
+
+describe("tickets", () => {
+  it("let a vendor change only their own fields", async () => {
+    const ticket = await s.addTicket(vendor, { isHidden: true, verificationStatus: "pending" });
+    const body = {
+      title: "New name",
+      isHidden: false,
+      verificationStatus: "approved",
+      isAdvertised: true,
+      vendorEmail: rival.email,
+      createdAt: 1,
+      "perks.0": "x",
+    };
+    assert.equal((await s.call("PATCH", `/tickets/${ticket._id}`, { as: vendor, body })).status, 200);
+    const saved = await s.db.tickets.findOne({ _id: ticket._id });
+    assert.deepEqual(
+      [saved.title, saved.isHidden, saved.verificationStatus, saved.isAdvertised, saved.vendorEmail, saved.perks],
+      ["New name", true, "pending", false, vendor.email, []],
+    );
+    assert.deepEqual(saved.createdAt, ticket.createdAt);
+  });
+
+  it("can't be changed or deleted by someone else", async () => {
+    const ticket = await s.addTicket(vendor);
+    for (const [as, status] of [
+      [rival, 404],
+      [user, 403],
+      [undefined, 401],
+    ]) {
+      assert.equal((await s.call("PATCH", `/tickets/${ticket._id}`, { as, body: { price: 1 } })).status, status);
+      assert.equal((await s.call("DELETE", `/tickets/${ticket._id}`, { as })).status, status);
+    }
+  });
+
+  it("are checked when added, and always wait for an admin", async () => {
+    const add = (changes, as = vendor) => s.call("POST", "/tickets", { as, body: { ...NEW_TICKET, ...changes } });
+    const added = await add({ verificationStatus: "approved", isAdvertised: true });
+    assert.equal(added.status, 201);
+    assert.deepEqual(
+      [added.body.ticket.verificationStatus, added.body.ticket.isAdvertised, added.body.ticket.vendorName],
+      ["pending", false, vendor.name],
+    );
+    for (const bad of [
+      { price: -1 },
+      { price: "x" },
+      { quantity: 41 },
+      { quantity: 0 },
+      { transportType: "rocket" },
+      { departureTime: "25:00" },
+      { departureDate: "soon" },
+      { imageUrl: "javascript:1" },
+      { title: "" },
+    ]) {
+      assert.equal((await add(bad)).status, 400, JSON.stringify(bad));
+    }
+  });
+
+  it("are public only when approved and not hidden, without the vendor's email", async () => {
+    const shown = await s.addTicket(vendor, { isAdvertised: true });
+    const waiting = await s.addTicket(vendor, { verificationStatus: "pending" });
+    const open = await s.call("GET", `/tickets/${shown._id}`);
+    assert.equal(open.status, 200);
+    assert.equal(open.body.ticket.vendorEmail, undefined);
+    assert.equal((await s.call("GET", `/tickets/${waiting._id}`)).status, 404);
+    assert.equal((await s.call("GET", "/tickets/not-an-id")).status, 404);
+    assert.equal((await s.call("GET", "/tickets?from=(((")).status, 200);
+    assert.equal((await s.call("GET", "/tickets?from[$ne]=x&sort=constructor")).status, 200);
+  });
+});
+
+describe("admin", () => {
+  it("is closed to everyone else", async () => {
+    for (const path of ["/admin/users", "/admin/tickets", "/admin/bookings"]) {
+      assert.equal((await s.call("GET", path, { as: user })).status, 403);
+      assert.equal((await s.call("GET", path, { as: vendor })).status, 403);
+      assert.equal((await s.call("GET", path, { as: admin })).status, 200);
+    }
+    const own = await s.call("PATCH", `/admin/users/${user._id}/role`, { as: user, body: { role: "admin" } });
+    assert.equal(own.status, 403);
+    assert.equal((await s.call("GET", `/users/${stranger._id}`, { as: user })).status, 404);
+  });
+
+  it("can't change their own role", async () => {
+    assert.equal(
+      (await s.call("PATCH", `/admin/users/${admin._id}/role`, { as: admin, body: { role: "user" } })).status,
+      400,
+    );
+    assert.equal(
+      (await s.call("PATCH", `/admin/users/${user._id}/role`, { as: admin, body: { role: "king" } })).status,
+      400,
+    );
+  });
+
+  it("blocks a vendor at once, everywhere", async () => {
+    const bad = await s.addUser({ role: "vendor" });
+    const ticket = await s.addTicket(bad, { isAdvertised: true });
+    const booking = await s.addBooking(user, ticket);
+    assert.equal((await s.call("PATCH", `/admin/users/${bad._id}/fraud`, { as: admin })).status, 200);
+    assert.equal((await s.call("POST", "/tickets", { as: bad, body: NEW_TICKET })).status, 403);
+    assert.equal((await s.call("PATCH", `/tickets/${ticket._id}`, { as: bad, body: { title: "x" } })).status, 403);
+    assert.equal((await s.call("PATCH", `/bookings/${booking._id}/accept`, { as: bad })).status, 403);
+    assert.equal((await s.call("GET", `/tickets/${ticket._id}`)).status, 404);
+    assert.equal(
+      (await s.call("POST", "/bookings", { as: user, body: { ticketId: ticket._id, quantity: 1 } })).status,
+      404,
+    );
+    for (const path of ["/tickets", "/tickets/latest", "/tickets/advertised"]) {
+      const { body } = await s.call("GET", path);
+      assert.ok(!body.tickets.some((t) => t._id === ticket._id.toString()), path);
+    }
+    assert.equal((await s.call("PATCH", `/admin/users/${bad._id}/remove-fraud`, { as: admin })).status, 200);
+    assert.equal((await s.call("GET", `/tickets/${ticket._id}`)).status, 200);
+  });
+});
+
+describe("problems", () => {
+  it("are told without inner details, and kept out of the log", async () => {
+    const broken = await s.call("POST", "/auth/register-or-login", { body: '{"idToken": secret@example.com' });
+    assert.equal(broken.status, 400);
+    assert.ok(!JSON.stringify(broken.body).includes("secret@example.com"));
+
+    const log = mock.method(console, "error", () => {});
+    const find = mock.method(s.stripe.paymentIntents, "create", async () => {
+      throw new Error("secret@example.com at mongodb://inside");
+    });
+    const booking = await s.addBooking(user, await s.addTicket(vendor), { status: "accepted" });
+    const reply = await s.call("POST", "/payments/create-payment-intent", {
+      as: user,
+      body: { bookingId: booking._id },
+    });
+    const logged = JSON.stringify(log.mock.calls.map((c) => c.arguments));
+    log.mock.restore();
+    find.mock.restore();
+    assert.equal(reply.status, 500);
+    assert.deepEqual(Object.keys(reply.body), ["success", "message"]);
+    assert.ok(!JSON.stringify(reply.body).includes("inside"));
+    assert.ok(logged.includes("create-payment-intent") && !logged.includes("secret@example.com"));
+  });
+
+  it("slow down someone who tries too often", async () => {
+    const busy = await s.addUser();
+    const tries = await Promise.all(
+      Array.from({ length: 45 }, () => s.call("POST", "/bookings", { as: busy, body: {} })),
+    );
+    assert.equal(tries.filter((r) => r.status === 429).length, 5);
+    assert.equal((await s.call("POST", "/bookings", { as: user, body: {} })).status, 400);
+  });
+});

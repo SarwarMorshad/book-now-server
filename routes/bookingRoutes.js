@@ -1,28 +1,19 @@
-import express from "express";
-import { authenticate } from "../middleware/auth.js";
-import {
-  createBooking,
-  getUserBookings,
-  getBookingById,
-  getVendorBookings,
-  acceptBooking,
-  rejectBooking,
-  cancelBooking,
-  getBookedSeats,
-} from "../controllers/bookingController.js";
+import { Router } from "express";
+import * as bookings from "../controllers/bookingController.js";
+import { allow, authenticate, notBlocked } from "../middleware/auth.js";
+import { byPerson } from "../middleware/rateLimits.js";
+import { body, booking, idParam } from "../middleware/validate.js";
 
-const router = express.Router();
-
-// Static routes FIRST (most specific)
-router.post("/", authenticate, createBooking);
-router.get("/my-bookings", authenticate, getUserBookings);
-router.get("/seats/:ticketId", authenticate, getBookedSeats);
-router.get("/vendor/requests", authenticate, getVendorBookings);
-
-// Dynamic routes LAST (least specific)
-router.get("/:bookingId", authenticate, getBookingById);
-router.patch("/:bookingId/accept", authenticate, acceptBooking);
-router.patch("/:bookingId/reject", authenticate, rejectBooking);
-router.patch("/:bookingId/cancel", authenticate, cancelBooking);
-
-export default router;
+export default () =>
+  Router()
+    .param("ticketId", idParam)
+    .param("bookingId", idParam)
+    .use(authenticate)
+    .post("/", byPerson(40), body(booking), bookings.createBooking)
+    .get("/my-bookings", bookings.getUserBookings)
+    .get("/seats/:ticketId", bookings.getBookedSeats)
+    .get("/vendor/requests", allow("vendor"), bookings.getVendorBookings)
+    .get("/:bookingId", bookings.getBookingById)
+    .patch("/:bookingId/accept", allow("vendor"), notBlocked, bookings.acceptBooking)
+    .patch("/:bookingId/reject", allow("vendor"), bookings.rejectBooking)
+    .patch("/:bookingId/cancel", bookings.cancelBooking);
