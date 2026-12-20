@@ -36,7 +36,7 @@ export const addSampleData = async () => {
     isClosed: false,
     departureDate: new Date(today + days * DAY),
     departureTime,
-    perks: ["Air Conditioning"],
+    perks: ["Free WiFi"],
     imageUrl: "",
     vendorName: "Green Line",
     vendorEmail: "vendor@example.test",
