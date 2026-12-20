@@ -180,6 +180,25 @@ describe("admin", () => {
     );
   });
 
+  it("lets only the super admin add and remove admins, and never be changed", async () => {
+    const boss = await s.addUser({ role: "admin", isSuperAdmin: true });
+    const person = await s.addUser();
+    const set = async (as, who, role) =>
+      (await s.call("PATCH", `/admin/users/${who._id}/role`, { as, body: { role, isSuperAdmin: true } })).status;
+    assert.equal(await set(admin, person, "vendor"), 200);
+    assert.equal(await set(admin, person, "admin"), 403);
+    assert.equal(await set(boss, person, "admin"), 200);
+    assert.equal(await set(admin, person, "user"), 403);
+    assert.equal(await set(person, boss, "user"), 403);
+    assert.equal(await set(boss, person, "user"), 200);
+    const second = await s.addUser({ role: "admin", isSuperAdmin: true });
+    assert.equal(await set(boss, second, "user"), 403);
+    assert.equal(await set(boss, boss, "user"), 400);
+    assert.equal((await s.db.users.findOne({ _id: person._id })).isSuperAdmin, undefined);
+    const own = await s.call("PATCH", "/auth/update-profile", { as: admin, body: { name: "A", isSuperAdmin: true } });
+    assert.equal(own.body.user.isSuperAdmin, false);
+  });
+
   it("blocks a vendor at once, everywhere", async () => {
     const bad = await s.addUser({ role: "vendor" });
     const ticket = await s.addTicket(bad, { isAdvertised: true });
