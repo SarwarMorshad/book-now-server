@@ -1,28 +1,18 @@
-import express from "express";
-import {
-  addTicket,
-  getAllTickets,
-  getTicketById,
-  getVendorTickets,
-  updateTicket,
-  deleteTicket,
-  getLatestTickets,
-  getAdvertisedTickets,
-} from "../controllers/ticketController.js";
-import { authenticateToken, isVendor } from "../middleware/auth.js";
+import { Router } from "express";
+import * as tickets from "../controllers/ticketController.js";
+import { allow, authenticate, notBlocked } from "../middleware/auth.js";
+import { body, idParam, newTicket, ticketChanges } from "../middleware/validate.js";
 
-const router = express.Router();
+const vendor = [authenticate, allow("vendor")];
 
-// Public routes
-router.get("/", getAllTickets);
-router.get("/latest", getLatestTickets);
-router.get("/advertised", getAdvertisedTickets);
-router.get("/:ticketId", getTicketById);
-
-// Protected routes - Vendor only
-router.post("/", authenticateToken, isVendor, addTicket);
-router.get("/vendor/my-tickets", authenticateToken, isVendor, getVendorTickets);
-router.patch("/:ticketId", authenticateToken, isVendor, updateTicket);
-router.delete("/:ticketId", authenticateToken, isVendor, deleteTicket);
-
-export default router;
+export default () =>
+  Router()
+    .param("ticketId", idParam)
+    .get("/", tickets.getAllTickets)
+    .get("/latest", tickets.getLatestTickets)
+    .get("/advertised", tickets.getAdvertisedTickets)
+    .get("/vendor/my-tickets", vendor, tickets.getVendorTickets)
+    .get("/:ticketId", tickets.getTicketById)
+    .post("/", vendor, notBlocked, body(newTicket), tickets.addTicket)
+    .patch("/:ticketId", vendor, notBlocked, body(ticketChanges), tickets.updateTicket)
+    .delete("/:ticketId", vendor, notBlocked, tickets.deleteTicket);

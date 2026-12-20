@@ -1,80 +1,29 @@
-import jwt from "jsonwebtoken";
+import { ObjectId } from "mongodb";
+import { getCollections } from "../config/db.js";
+import { HttpError } from "../utils/httpError.js";
+import { readSession } from "../utils/session.js";
 
-export const authenticate = (req, res, next) => {
-  try {
-    const authHeader = req.headers.authorization;
-
-    if (!authHeader || !authHeader.startsWith("Bearer ")) {
-      return res.status(401).json({
-        success: false,
-        message: "No token provided",
-      });
-    }
-
-    const token = authHeader.split(" ")[1];
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-
-    req.user = {
-      userId: decoded.userId || decoded.id, // ← Support both for backward compatibility
-      email: decoded.email,
-      role: decoded.role,
-    };
-
-    next();
-  } catch (error) {
-    console.error("Auth error:", error);
-    return res.status(401).json({
-      success: false,
-      message: "Authentication failed",
-    });
-  }
-};
-
-// Export as authenticateToken for compatibility
-export const authenticateToken = authenticate;
-
-// Check if user is admin
-export const isAdmin = (req, res, next) => {
-  if (req.user.role !== "admin") {
-    return res.status(403).json({
-      success: false,
-      message: "Access denied. Admin only.",
-    });
-  }
+/**
+ * Puts the person on `req.user`. They are read from the database on every request,
+ * so a new role or a block counts at once.
+ */
+export const authenticate = async (req, res, next) => {
+  const token = /^Bearer (\S+)$/.exec(req.get("authorization") ?? "")?.[1];
+  const userId = token && (await readSession(token));
+  const user = userId && (await getCollections().users.findOne({ _id: new ObjectId(userId) }));
+  if (!user) throw new HttpError(401, "Log in again to continue.");
+  req.user = user;
   next();
 };
 
-// Check if user is vendor
-export const isVendor = (req, res, next) => {
-  if (req.user.role !== "vendor") {
-    return res.status(403).json({
-      success: false,
-      message: "Access denied. Vendor only.",
-    });
-  }
-  next();
-};
-
-// Check if user is regular user
-export const isUser = (req, res, next) => {
-  if (req.user.role !== "user") {
-    return res.status(403).json({
-      success: false,
-      message: "Access denied. User only.",
-    });
-  }
-  next();
-};
-
-// Authorize multiple roles
-export const authorizeRoles = (...roles) => {
-  return (req, res, next) => {
-    if (!roles.includes(req.user.role)) {
-      return res.status(403).json({
-        success: false,
-        message: `Access denied. Required roles: ${roles.join(", ")}`,
-      });
-    }
+export const allow =
+  (...roles) =>
+  (req, res, next) => {
+    if (!roles.includes(req.user.role)) throw new HttpError(403, "Your account can't do this.");
     next();
   };
+
+export const notBlocked = (req, res, next) => {
+  if (req.user.isFraud) throw new HttpError(403, "Your account is blocked from selling.");
+  next();
 };

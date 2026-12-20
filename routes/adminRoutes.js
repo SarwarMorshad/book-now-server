@@ -1,36 +1,19 @@
-import express from "express";
-import {
-  getAllTicketsAdmin,
-  approveTicket,
-  rejectTicket,
-  toggleAdvertisement,
-  getAllUsers,
-  updateUserRole,
-  markAsFraud,
-  removeFraudStatus,
-  getAllBookings,
-} from "../controllers/adminController.js";
-import { authenticateToken, isAdmin } from "../middleware/auth.js";
+import { Router } from "express";
+import * as admin from "../controllers/adminController.js";
+import { allow, authenticate } from "../middleware/auth.js";
+import { body, idParam, role } from "../middleware/validate.js";
 
-const router = express.Router();
-
-// All routes require admin authentication
-router.use(authenticateToken);
-router.use(isAdmin);
-
-// Ticket management
-router.get("/tickets", getAllTicketsAdmin);
-router.patch("/tickets/:ticketId/approve", approveTicket);
-router.patch("/tickets/:ticketId/reject", rejectTicket);
-router.patch("/tickets/:ticketId/advertise", toggleAdvertisement);
-
-// User management
-router.get("/users", getAllUsers);
-router.patch("/users/:userId/role", updateUserRole);
-router.patch("/users/:userId/fraud", markAsFraud);
-router.patch("/users/:userId/remove-fraud", removeFraudStatus);
-
-// Bookings management
-router.get("/bookings", getAllBookings);
-
-export default router;
+export default () =>
+  Router()
+    .param("ticketId", idParam)
+    .param("userId", idParam)
+    .use(authenticate, allow("admin"))
+    .get("/tickets", admin.getAllTickets)
+    .patch("/tickets/:ticketId/approve", admin.approveTicket)
+    .patch("/tickets/:ticketId/reject", admin.rejectTicket)
+    .patch("/tickets/:ticketId/advertise", admin.toggleAdvertisement)
+    .get("/users", admin.getAllUsers)
+    .patch("/users/:userId/role", body(role), admin.updateUserRole)
+    .patch("/users/:userId/fraud", admin.blockVendor)
+    .patch("/users/:userId/remove-fraud", admin.unblockVendor)
+    .get("/bookings", admin.getAllBookings);
