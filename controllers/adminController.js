@@ -1,5 +1,6 @@
 import { getCollections } from "../config/db.js";
 import { withDetails } from "../services/bookings.js";
+import { withSeats } from "../services/seats.js";
 import { HttpError } from "../utils/httpError.js";
 
 const NEWEST = { createdAt: -1 };
@@ -15,7 +16,7 @@ const changeTicket = async (_id, changes) => {
 
 export const getAllTickets = async (req, res) => {
   const tickets = await getCollections().tickets.find().sort(NEWEST).toArray();
-  res.json({ success: true, count: tickets.length, tickets });
+  res.json({ success: true, count: tickets.length, tickets: await withSeats(tickets) });
 };
 
 export const approveTicket = async (req, res) => {

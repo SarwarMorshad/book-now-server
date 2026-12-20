@@ -16,8 +16,8 @@ const cabins = { unit: "cabin", most: 60, row: "xx_xx", section: 15, item: "cabi
 
 export const CLASSES = {
   bus: {
-    busAc28: { name: "AC, 28 seats", row: "x_xx", lastRow: "xxxx", rows: 9 },
-    busAc40: { name: "AC, 40 seats", row: "xx_xx", rows: 10 },
+    busAc28: { name: "AC (28 seats)", row: "x_xx", lastRow: "xxxx", rows: 9 },
+    busAc40: { name: "AC (40 seats)", row: "xx_xx", rows: 10 },
     busNonAc: { name: "Non AC", row: "xx_xx", rows: 10 },
   },
   train: {
