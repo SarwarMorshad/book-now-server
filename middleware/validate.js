@@ -11,6 +11,7 @@ const picture = z.union(
   [z.literal(""), z.url({ protocol: /^https?$/ }).max(2048)],
   "This picture address does not work.",
 );
+const clock = z.string("Choose the time.").regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Choose the time.");
 const id = z
   .string("This address is not complete.")
   .regex(/^[0-9a-f]{24}$/i, "We can't find this.")
@@ -43,6 +44,8 @@ export const booking = z
       .refine((seats) => new Set(seats).size === seats.length, "Choose each seat once."),
     // One for each seat or cabin, in the same order.
     passengers: z.array(passenger, "Enter the name of each passenger.").max(10),
+    // Needed when the trip has boarding points. Checked against them in createBooking.
+    boardingPoint: z.string().trim().max(60).optional(),
     phone: z
       .string("Enter a phone number.")
       .trim()
@@ -80,7 +83,17 @@ const ticket = z.object({
     .min(1, "Add at least one class."),
   isClosed: z.boolean(),
   departureDate: z.coerce.date("Choose the date."),
-  departureTime: z.string("Choose the time.").regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Choose the time."),
+  departureTime: clock,
+  durationMinutes: z
+    .int("Enter when it arrives.")
+    .min(10, "It must arrive at least 10 minutes after it leaves.")
+    .max(4320, "A trip can take 3 days at most."),
+  // A coach, train or flight number, or the name of a launch.
+  serviceNumber: z.string().trim().max(40, "The number is too long."),
+  boardingPoints: z
+    .array(z.object({ place: text("place to board", 60), time: clock }), "Add the boarding points again.")
+    .max(8, "Add 8 boarding points at most.")
+    .refine((points) => new Set(points.map(({ place }) => place)).size === points.length, "Name each place once."),
   perks: z.array(z.string().trim().min(1).max(60)).max(30),
   imageUrl: picture,
 });
@@ -88,6 +101,8 @@ export const newTicket = ticket.extend({
   perks: ticket.shape.perks.default([]),
   imageUrl: picture.default(""),
   isClosed: z.boolean().default(false),
+  serviceNumber: ticket.shape.serviceNumber.default(""),
+  boardingPoints: ticket.shape.boardingPoints.default([]),
 });
 export const ticketChanges = ticket.partial();
 
