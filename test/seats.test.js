@@ -141,6 +141,59 @@ describe("travel classes", () => {
     assert.deepEqual(home.passengers, [{ name: "Rider A1" }]);
   });
 
+  it("keep the boarding point someone chose", async () => {
+    const boardingPoints = [
+      { place: "Kalabagan", time: "07:00" },
+      { place: "Sayedabad", time: "07:30" },
+    ];
+    const ticket = await s.addTicket(vendor, { boardingPoints });
+    const book = (boardingPoint, as) =>
+      s.call("POST", "/bookings", {
+        as,
+        body: {
+          ticketId: ticket._id,
+          classKey: "train2",
+          selectedSeats: ["A1"],
+          passengers: [{ name: "Rafi" }],
+          phone: "01711000000",
+          boardingPoint,
+        },
+      });
+    assert.equal((await book(undefined, travellers[0])).status, 400);
+    assert.equal((await book("Gabtoli", travellers[0])).status, 400);
+    const { booking } = (await book("Sayedabad", travellers[0])).body;
+    assert.deepEqual(booking.boardingPoint, boardingPoints[1]);
+    const { booking: plain } = (await ask(["A2"], { as: travellers[1] })).body;
+    assert.equal(plain.boardingPoint, undefined);
+  });
+
+  it("need an arrival time, and take a number and boarding points", async () => {
+    const body = {
+      title: "Night coach",
+      fromLocation: "Dhaka",
+      toLocation: "Sylhet",
+      transportType: "bus",
+      departureDate: "2030-05-01",
+      departureTime: "22:00",
+      classes: [{ key: "busNonAc", price: 9 }],
+    };
+    const add = (extra) => s.call("POST", "/tickets", { as: vendor, body: { ...body, ...extra } });
+    assert.equal((await add({})).status, 400);
+    assert.equal((await add({ durationMinutes: 5 })).status, 400);
+    const points = [{ place: "Kalabagan", time: "22:00" }];
+    assert.equal((await add({ durationMinutes: 400, boardingPoints: [...points, ...points] })).status, 400);
+    const { status, body: reply } = await add({
+      durationMinutes: 400,
+      serviceNumber: " Coach 12 ",
+      boardingPoints: points,
+    });
+    assert.equal(status, 201);
+    assert.deepEqual(
+      [reply.ticket.durationMinutes, reply.ticket.serviceNumber, reply.ticket.boardingPoints],
+      [400, "Coach 12", points],
+    );
+  });
+
   it("are put in order with the lowest price first in lists", async () => {
     const body = {
       title: "Night flight",
@@ -150,6 +203,7 @@ describe("travel classes", () => {
       flightType: "international",
       departureDate: "2030-05-01",
       departureTime: "08:00",
+      durationMinutes: 330,
       classes: [
         { key: "economyInternational", price: 400, units: 20 },
         { key: "first", price: 1500, units: 2 },

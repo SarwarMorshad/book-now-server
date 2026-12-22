@@ -16,6 +16,15 @@ const passengersFor = (ticket, passengers) => {
   return passengers;
 };
 
+/** The boarding point someone chose, when the trip has any. Kept whole, so the ticket reads the same later. */
+const boardingFor = (ticket, place) => {
+  const points = ticket.boardingPoints ?? [];
+  if (!points.length) return {};
+  const point = points.find((item) => item.place === place);
+  if (!point) throw new HttpError(400, "Choose where you will board.");
+  return { boardingPoint: point };
+};
+
 /** Holds the seats for a short time. They are sold once paid for. */
 export const createBooking = async (req, res) => {
   const { ticketId, classKey, selectedSeats, phone } = req.body;
@@ -48,6 +57,7 @@ export const createBooking = async (req, res) => {
       selectedSeats,
       passengers: passengersFor(ticket, req.body.passengers),
       phone,
+      ...boardingFor(ticket, req.body.boardingPoint),
       status: "held",
       holdUntil: holdEnds(ticket, now),
       createdAt: now,
