@@ -21,6 +21,7 @@ const NEW_TICKET = {
   classes: [{ key: "busNonAc", price: 10 }],
   departureDate: "2030-05-01",
   departureTime: "08:00",
+  durationMinutes: 360,
   perks: ["AC"],
   imageUrl: "",
 };
