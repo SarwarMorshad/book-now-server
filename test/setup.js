@@ -1,5 +1,5 @@
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
-import { ObjectId } from "mongodb";
+import { MongoClient, ObjectId } from "mongodb";
 import { MongoMemoryReplSet } from "mongodb-memory-server-core";
 import Stripe from "stripe";
 import { createApp } from "../app.js";
@@ -66,9 +66,18 @@ const fakeStripe = () => {
   };
 };
 
+const runAsAdmin = async (uri, command) => {
+  const client = await MongoClient.connect(uri);
+  await client
+    .db("admin")
+    .command(command)
+    .finally(() => client.close());
+};
+
 /** A real server with its own empty database in memory. Nothing here can reach the real one. */
 export const startServer = async () => {
   process.env.JWT_SECRET = "only-for-tests-only-for-tests-only-for-tests";
+  process.env.PASSPORT_KEY = "only-for-test-passports-only-for-test-passports";
   process.env.STRIPE_WEBHOOK_SECRET = "whsec_only_for_tests";
   const mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
   await connectDB({ uri: mongo.getUri(), name: "test" });
@@ -167,6 +176,8 @@ export const startServer = async () => {
     addBooking,
     ObjectId,
     db: getCollections(),
+    /** Real databases look for expired documents once a minute. */
+    speedUpDeleting: () => runAsAdmin(mongo.getUri(), { setParameter: 1, ttlMonitorSleepSecs: 1 }),
     /** Takes the database away while the server keeps running. */
     stopDatabase: () => mongo.stop(),
     stop: async () => {
