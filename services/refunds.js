@@ -52,6 +52,7 @@ export const sendRefunds = async (stripe, filter = {}) => {
 export const cancelTicket = async (stripe, booking, expected) => {
   const { bookings, tickets } = getCollections();
   if (booking.status !== "paid") throw new HttpError(409, "Only a paid ticket can be cancelled.");
+  if (booking.boardedAt) throw new HttpError(409, "This ticket was used to board, so it can't be cancelled.");
   const ticket = await tickets.findOne({ _id: booking.ticketId });
   const refund = ticket && refundNow(ticket, booking);
   if (!refund) throw new HttpError(409, "This trip has left, so the ticket can't be cancelled.");
@@ -60,7 +61,7 @@ export const cancelTicket = async (stripe, booking, expected) => {
   }
   const now = new Date();
   const { matchedCount } = await bookings.updateOne(
-    { _id: booking._id, status: "paid" },
+    { _id: booking._id, status: "paid", boardedAt: null },
     {
       $set: {
         status: "ticketCancelled",
@@ -71,7 +72,7 @@ export const cancelTicket = async (stripe, booking, expected) => {
       },
     },
   );
-  if (!matchedCount) throw new HttpError(409, "This ticket was cancelled already.");
+  if (!matchedCount) throw new HttpError(409, "This ticket was used or cancelled a moment ago.");
   const { waiting } = refund.amount ? await sendRefunds(stripe, { _id: booking._id }) : { waiting: 0 };
   return { ...refund, isWaiting: waiting > 0 };
 };

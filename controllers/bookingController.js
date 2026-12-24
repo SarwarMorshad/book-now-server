@@ -1,4 +1,5 @@
 import { getCollections, inTransaction } from "../config/db.js";
+import { board, checkTicket } from "../services/boarding.js";
 import { HOLD_MINUTES, holdEnds, withDetails } from "../services/bookings.js";
 import { findIntent, paysFor, recordPayment } from "../services/payments.js";
 import { dollars } from "../services/refundRules.js";
@@ -126,6 +127,16 @@ export const cancelPaidTicket = (stripe) => async (req, res) => {
       ? `Ticket cancelled. ${dollars(amount)} is on its way to your card.`
       : "Ticket cancelled";
   res.json({ success: true, message });
+};
+
+/** Who a ticket is for and whether they may board. Changes nothing, so looking twice does no harm. */
+export const checkVendorTicket = async (req, res) => {
+  res.json({ success: true, ...(await checkTicket(req.user, req.body.code)) });
+};
+
+export const boardPassengers = async (req, res) => {
+  await board(req.user, req.ids.bookingId);
+  res.json({ success: true, message: "Checked in" });
 };
 
 /** The paid bookings for a vendor's trips, with the names of the passengers. */

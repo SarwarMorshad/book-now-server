@@ -70,6 +70,8 @@ All addresses start with `/api`. Send `Authorization: Bearer <token>` where a lo
 | `PATCH /bookings/:id/cancel` | Its traveller | Let held seats go |
 | `PATCH /bookings/:id/cancel-ticket` | Its traveller | Cancel a paid ticket, with the refund the rules allow |
 | `GET /bookings/vendor` | Vendor | Paid bookings on own trips |
+| `POST /bookings/check` | Vendor | Who a ticket is for, by its QR code or booking number, and whether they may board |
+| `PATCH /bookings/:id/board` | Vendor | Mark a ticket as used |
 | `POST /payments/create-payment-intent`, `POST /payments/confirm-payment`, `GET /payments/transactions` | Logged in | Pay |
 | `POST /payments/webhook` | Stripe, by its signature | Finished payments |
 | `GET /admin/tickets`, `/admin/users`, `/admin/bookings` | Admin | Lists |
@@ -85,6 +87,10 @@ Change both together.**
 
 A ticket is cancelled first and the refund follows. One that Stripe does not take stays `waiting` on the booking until
 an admin sends it again.
+
+## Checking tickets
+
+`services/boarding.js`. The QR on a paid ticket holds a code signed with `JWT_SECRET`, so a new secret also makes QR codes that were printed or saved before stop working. The booking number still works then. A ticket can be used once, from 12 hours before the trip leaves until 12 hours after, and only by the vendor who sold it. A used ticket can't be cancelled by the traveller.
 
 ## Security rules
 
