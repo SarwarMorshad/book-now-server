@@ -88,13 +88,18 @@ export const recordPayment = async (stripe, booking, intent) => {
   });
   if (outcome === "done") return;
 
-  await stripe.refunds.create({ payment_intent: intent.id }, { idempotencyKey: `refund-${intent.id}` });
+  try {
+    await stripe.refunds.create({ payment_intent: intent.id }, { idempotencyKey: `refund-${intent.id}` });
+  } catch (error) {
+    // Stripe forgets the key after a while, and its messages can come again days later.
+    if (error.code !== "charge_already_refunded") throw error;
+  }
   if (outcome === "paid twice") {
     throw new HttpError(409, "This booking was paid already, so we gave this second payment back.");
   }
   const now = new Date();
   await bookings.updateOne(
-    { _id: booking._id, status: { $ne: "paid" } },
+    { _id: booking._id, status: { $nin: ["paid", "refunded"] } },
     { $set: { status: "refunded", refundedAt: now, updatedAt: now } },
   );
   throw new HttpError(409, "Your time to pay ran out and someone else took these seats. We gave your money back.");
