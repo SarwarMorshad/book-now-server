@@ -24,10 +24,23 @@ The first `dev:local` or `test` run downloads a copy of MongoDB, which takes a m
 | `DB_USER`, `DB_PASSWORD`, `DB_CLUSTER`, `DB_NAME` | MongoDB Atlas |
 | `JWT_SECRET` | Signs sessions. At least 32 characters. Changing it logs everyone out |
 | `STRIPE_SECRET_KEY` | Stripe secret key |
+| `STRIPE_WEBHOOK_SECRET` | Proves that a payment message came from Stripe. See below |
 | `CLIENT_URL` | Optional. One more website address that may use this server |
 | `DNS_SERVERS` | Optional. For networks that cannot look up Atlas addresses |
 | `FIREBASE_PROJECT_ID` | Optional. Another Firebase project |
 | `PORT`, `NODE_ENV` | Optional |
+
+## Stripe webhook
+
+Stripe tells the server about each finished payment, so a ticket is recorded even if the traveller's browser closed.
+
+1. In the Stripe dashboard, in the same mode (test or live) as `STRIPE_SECRET_KEY`, add a webhook endpoint for events on
+   your account:
+   - Address: `https://book-now-server-two.vercel.app/api/payments/webhook`
+   - Event: `payment_intent.succeeded`
+2. Copy its signing secret (`whsec_...`) into `STRIPE_WEBHOOK_SECRET` in Vercel, for Production, and deploy again.
+
+Until the secret is set the address answers 503, and Stripe tries again later. A new key or mode needs a new endpoint.
 
 ## Folders
 
@@ -50,11 +63,12 @@ All addresses start with `/api`. Send `Authorization: Bearer <token>` where a lo
 | `PATCH /auth/update-profile` | Logged in | Name and picture |
 | `GET /tickets`, `/tickets/latest`, `/tickets/advertised`, `/tickets/:id` | Anyone | Trips on sale |
 | `GET /tickets/vendor/my-tickets`, `POST /tickets`, `PATCH` and `DELETE /tickets/:id` | Vendor | Own trips |
-| `POST /bookings`, `GET /bookings/my-bookings`, `GET /bookings/seats/:ticketId` | Logged in | Ask for seats |
+| `POST /bookings`, `GET /bookings/my-bookings` | Logged in | Hold seats for 15 minutes, own bookings |
 | `GET /bookings/:id` | Its traveller, its vendor, admin | One booking |
-| `PATCH /bookings/:id/cancel` | Its traveller | Before the vendor answers |
-| `GET /bookings/vendor/requests`, `PATCH /bookings/:id/accept` and `/reject` | Vendor | Answer requests |
+| `PATCH /bookings/:id/cancel` | Its traveller | Let held seats go |
+| `GET /bookings/vendor` | Vendor | Paid bookings on own trips |
 | `POST /payments/create-payment-intent`, `POST /payments/confirm-payment`, `GET /payments/transactions` | Logged in | Pay |
+| `POST /payments/webhook` | Stripe, by its signature | Finished payments |
 | `GET /admin/tickets`, `/admin/users`, `/admin/bookings` | Admin | Lists |
 | `PATCH /admin/tickets/:id/approve`, `/reject`, `/advertise` | Admin | Check trips |
 | `PATCH /admin/users/:id/role`, `/fraud`, `/remove-fraud` | Admin | People |

@@ -4,6 +4,7 @@ import express from "express";
 import helmet from "helmet";
 import morgan from "morgan";
 import { HttpError } from "./utils/httpError.js";
+import { stripeWebhook } from "./controllers/webhookController.js";
 import { byAddress } from "./middleware/rateLimits.js";
 import adminRoutes from "./routes/adminRoutes.js";
 import authRoutes from "./routes/authRoutes.js";
@@ -21,7 +22,7 @@ const ORIGINS = [
 // Express knows it is an error handler by its four parameters.
 const onError = (error, req, res, next) => {
   const status = error.status ?? 500;
-  if (status < 500) {
+  if (status < 500 || error instanceof HttpError) {
     // Ours are written for people. Others, such as broken JSON, are not.
     const message = error instanceof HttpError ? error.message : "This request does not look right.";
     return res.status(status).json({ success: false, message });
@@ -49,6 +50,9 @@ export const createApp = ({ verifyIdToken, stripe }) => {
 
   app.get("/", (req, res) => res.json({ success: true, message: "Book Now API is running" }));
 
+  // Before the limits and the JSON reader: all of Stripe's messages come from a few addresses, and its
+  // signature is made over the exact bytes it sent.
+  app.post("/api/payments/webhook", express.raw({ type: () => true, limit: "500kb" }), stripeWebhook(stripe));
   app.use("/api", byAddress(), express.json({ limit: "50kb" }));
   app.use("/api/auth", authRoutes(verifyIdToken));
   app.use("/api/tickets", ticketRoutes());
