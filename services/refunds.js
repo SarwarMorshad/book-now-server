@@ -77,15 +77,15 @@ export const cancelTicket = async (stripe, booking, expected) => {
   return { ...refund, isWaiting: waiting > 0 };
 };
 
-/** Takes a trip off sale for good and gives everyone who paid all of their money back. */
-export const cancelTrip = async (stripe, ticket) => {
+/** Takes a trip off sale for good and gives everyone who paid all of their money back. `by` is "vendor" or "admin". */
+export const cancelTrip = async (stripe, ticket, by) => {
   const { bookings, tickets } = getCollections();
   const ticketId = ticket._id;
   // A trip that is cancelled already only gets its waiting refunds sent again.
   if (ticket.verificationStatus !== "cancelled") {
     if (hasLeft(ticket)) throw new HttpError(409, "This trip has left, so it can't be cancelled.");
     const now = new Date();
-    const cancelled = { cancelledBy: "vendor", cancelledAt: now, updatedAt: now };
+    const cancelled = { cancelledBy: by, cancelledAt: now, updatedAt: now };
     const unpaid = await inTransaction(async (session) => {
       // Nobody can book or pay for seats while this runs. See createBooking and recordPayment.
       await tickets.updateOne(
@@ -122,5 +122,11 @@ export const cancelTrip = async (stripe, ticket) => {
       unpaid.filter((b) => b.paymentIntentId).map((b) => stripe.paymentIntents.cancel(b.paymentIntentId)),
     );
   }
-  return sendRefunds(stripe, { ticketId });
+  const { sent, waiting } = await sendRefunds(stripe, { ticketId });
+  const message = waiting
+    ? `Trip cancelled. ${sent} refunded, ${waiting} still waiting to be sent.`
+    : sent
+      ? "Trip cancelled. Everyone who paid gets their money back."
+      : "Trip cancelled";
+  return { message, sent, waiting };
 };

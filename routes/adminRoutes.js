@@ -11,6 +11,7 @@ export default (stripe) =>
     .get("/tickets", admin.getAllTickets)
     .patch("/tickets/:ticketId/approve", admin.approveTicket)
     .patch("/tickets/:ticketId/reject", admin.rejectTicket)
+    .patch("/tickets/:ticketId/cancel", admin.cancelAnyTrip(stripe))
     .patch("/tickets/:ticketId/advertise", admin.toggleAdvertisement)
     .get("/users", admin.getAllUsers)
     .patch("/users/:userId/role", body(role), admin.updateUserRole)

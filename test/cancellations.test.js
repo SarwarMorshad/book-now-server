@@ -225,7 +225,7 @@ describe("a vendor cancelling a trip", () => {
     await cancelTrip();
     const reply = await confirm(user, held._id, intentId);
     assert.equal(reply.status, 409);
-    assert.match(reply.body.message, /vendor cancelled this trip/);
+    assert.match(reply.body.message, /This trip was cancelled/);
     assert.equal((await now(held)).status, "refunded");
     assert.deepEqual(amounts(), [2500]);
   });
@@ -276,5 +276,51 @@ describe("a vendor cancelling a trip", () => {
     assert.equal((await change("PATCH", `/admin/tickets/${ticket._id}/approve`, admin)).status, 404);
     assert.equal((await change("PATCH", `/admin/tickets/${ticket._id}/reject`, admin)).status, 404);
     assert.equal((await s.db.tickets.findOne({ _id: ticket._id })).verificationStatus, "cancelled");
+  });
+});
+
+describe("an admin cancelling a trip", () => {
+  const cancelAny = (as, trip = ticket) => s.call("PATCH", `/admin/tickets/${trip._id}/cancel`, { as });
+
+  it("gives everyone their money back when the vendor is blocked", async () => {
+    const booking = await buy();
+    await s.call("PATCH", `/admin/users/${vendor._id}/fraud`, { as: admin });
+    vendor = await s.db.users.findOne({ _id: vendor._id });
+    assert.equal((await cancelTrip()).status, 403);
+    assert.equal((await cancelAny(admin)).body.sent, 1);
+    const { status, cancelledBy, refund } = await now(booking);
+    assert.deepEqual([status, cancelledBy, refund.amount], ["ticketCancelled", "admin", 25]);
+    assert.deepEqual(amounts(), [2500]);
+  });
+
+  it("is only for admins, before the trip leaves", async () => {
+    for (const as of [user, vendor]) assert.equal((await cancelAny(as)).status, 403);
+    const gone = await s.addTicket(vendor, leavingIn(-1));
+    assert.equal((await cancelAny(admin, gone)).status, 409);
+    assert.equal((await cancelAny(admin, { _id: "0".repeat(24) })).status, 404);
+  });
+});
+
+describe("what a vendor sees of cancelled bookings", () => {
+  const seen = async () => (await s.call("GET", "/bookings/vendor", { as: vendor })).body;
+  const details = { phone: "01711 222333", passengers: [{ name: "Nusrat", passport: "AB1234567" }] };
+
+  it("is who to call after a cancelled trip, without passport numbers", async () => {
+    const booking = await buy(user, ["A1"]);
+    await s.db.bookings.updateOne({ _id: booking._id }, { $set: details });
+    await cancelTrip();
+    const { bookings, cancelled } = await seen();
+    assert.equal(bookings.length, 0);
+    assert.equal(cancelled[0].phone, details.phone);
+    assert.deepEqual(cancelled[0].passengers, [{ name: "Nusrat" }]);
+  });
+
+  it("is only the money when the traveller cancelled", async () => {
+    const booking = await buy(user, ["A1", "A2"]);
+    await s.db.bookings.updateOne({ _id: booking._id }, { $set: details });
+    await cancel(booking, 22.5);
+    const [kept] = (await seen()).cancelled;
+    assert.deepEqual([kept.totalPrice, kept.refund.amount], [25, 22.5]);
+    assert.deepEqual([kept.phone, kept.passengers, kept.user], [undefined, undefined, undefined]);
   });
 });

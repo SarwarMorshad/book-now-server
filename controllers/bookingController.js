@@ -139,13 +139,24 @@ export const boardPassengers = async (req, res) => {
   res.json({ success: true, message: "Checked in" });
 };
 
-/** The paid bookings for a vendor's trips, with the names of the passengers. */
+/** Vendors call people whose trip was cancelled. For a ticket someone gave back, they only need the money. */
+const forVendor = ({ passengers, phone, user, ...booking }) => {
+  if (booking.cancelledBy === "traveller") return booking;
+  return { ...booking, phone, user, passengers: passengers?.map(({ name }) => ({ name })) };
+};
+
+/** The bookings people paid for on a vendor's trips: those that stand, and those that were cancelled later. */
 export const getVendorBookings = async (req, res) => {
   const { tickets, bookings } = getCollections();
   const ticketIds = await tickets.distinct("_id", { vendorEmail: req.user.email });
   const list = await bookings
-    .find({ ticketId: { $in: ticketIds }, status: "paid" })
+    .find({ ticketId: { $in: ticketIds }, status: { $in: ["paid", "ticketCancelled"] } })
     .sort({ paidAt: -1 })
     .toArray();
-  res.json({ success: true, bookings: await withDetails(list) });
+  const all = await withDetails(list);
+  res.json({
+    success: true,
+    bookings: all.filter(({ status }) => status === "paid"),
+    cancelled: all.filter(({ status }) => status !== "paid").map(forVendor),
+  });
 };
