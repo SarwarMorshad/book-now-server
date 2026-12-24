@@ -3,7 +3,7 @@ import * as admin from "../controllers/adminController.js";
 import { allow, authenticate } from "../middleware/auth.js";
 import { body, idParam, role } from "../middleware/validate.js";
 
-export default () =>
+export default (stripe) =>
   Router()
     .param("ticketId", idParam)
     .param("userId", idParam)
@@ -16,4 +16,5 @@ export default () =>
     .patch("/users/:userId/role", body(role), admin.updateUserRole)
     .patch("/users/:userId/fraud", admin.blockVendor)
     .patch("/users/:userId/remove-fraud", admin.unblockVendor)
-    .get("/bookings", admin.getAllBookings);
+    .get("/bookings", admin.getAllBookings)
+    .post("/refunds/send", admin.sendWaitingRefunds(stripe));

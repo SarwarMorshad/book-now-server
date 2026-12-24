@@ -12,6 +12,7 @@ const findOwnBooking = async ({ body, user }) => {
 const CANT_PAY = {
   paid: "This booking is already paid.",
   cancelled: "You let these seats go. Choose your seats again.",
+  ticketCancelled: "This ticket was cancelled. Choose your seats again.",
   refunded: "This payment was refunded. Choose your seats again.",
 };
 
@@ -28,6 +29,7 @@ export const createPaymentIntent = (stripe) => async (req, res) => {
   }
   if (booking.holdUntil <= new Date()) throw new HttpError(409, "Your time to pay ran out. Choose your seats again.");
   const ticket = await getCollections().tickets.findOne({ _id: booking.ticketId });
+  if (ticket?.verificationStatus === "cancelled") throw new HttpError(409, "The vendor cancelled this trip.");
   if (!ticket || hasLeft(ticket)) throw new HttpError(409, "This trip has left, so you can't pay for it.");
   res.json({ success: true, clientSecret: intent.client_secret });
 };
@@ -53,5 +55,12 @@ export const getUserTransactions = async (req, res) => {
     const ticket = booking && (await tickets.findOne({ _id: booking.ticketId }));
     item.ticketTitle = ticket?.title ?? "N/A";
   }
-  res.json({ success: true, transactions: list });
+  const refunded = await bookings
+    .find({ _id: { $in: list.map(({ bookingId }) => bookingId) }, refund: { $exists: true } })
+    .toArray();
+  const refundOf = new Map(refunded.map(({ _id, refund }) => [_id.toString(), refund]));
+  res.json({
+    success: true,
+    transactions: list.map((item) => ({ ...item, refund: refundOf.get(item.bookingId?.toString()) ?? null })),
+  });
 };
