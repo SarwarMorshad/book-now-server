@@ -57,6 +57,8 @@ export const booking = z
 
 export const ticketReturn = z.object({ refund: z.number("Check the refund and try again.").min(0) });
 
+export const ticketCheck = z.object({ code: text("booking number") });
+
 export const paymentStart = z.object({ bookingId: id });
 export const paymentDone = z.object({
   bookingId: id,
