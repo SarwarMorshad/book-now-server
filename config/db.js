@@ -32,6 +32,9 @@ export const connectDB = async ({ uri = uriFromEnv(), name = process.env.DB_NAME
   await createIndexes();
 };
 
+/** Fails when the database does not answer within 3 seconds. `timeoutMS` waits 30 while it looks for a server. */
+export const pingDB = () => db.command({ ping: 1 }, { signal: AbortSignal.timeout(3000) });
+
 export const closeDB = () => client.close();
 
 export const getCollections = () => {
