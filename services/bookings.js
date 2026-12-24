@@ -1,4 +1,5 @@
 import { getCollections } from "../config/db.js";
+import { ticketCode } from "./boarding.js";
 import { refundNow } from "./refundRules.js";
 import { leavesAt, PUBLIC_FIELDS } from "./tickets.js";
 
@@ -25,7 +26,8 @@ const shownStatus = ({ status, holdUntil }, now) => {
 const byId = (list) => new Map(list.map((item) => [item._id.toString(), item]));
 
 /** Adds the ticket and the traveller to each booking. Travellers do not get the vendor's email, but
- * they do get what cancelling a paid ticket now would give back (`refundNow`, null once the trip has left). */
+ * they do get the code for the QR on a paid ticket, and what cancelling it now would give back (`refundNow`,
+ * null once the ticket is used or the trip has left). */
 export const withDetails = async (bookings, { forTraveller = false } = {}) => {
   const { tickets, users } = getCollections();
   const [ticketList, userList] = await Promise.all([
@@ -44,7 +46,11 @@ export const withDetails = async (bookings, { forTraveller = false } = {}) => {
     return {
       ...booking,
       ...shownStatus(booking, now),
-      ...(forTraveller && booking.status === "paid" && { refundNow: ticket && refundNow(ticket, booking, now) }),
+      ...(forTraveller &&
+        booking.status === "paid" && {
+          ticketCode: ticketCode(booking),
+          refundNow: ticket && !booking.boardedAt ? refundNow(ticket, booking, now) : null,
+        }),
       ticket,
       user: userOf.get(booking.userId.toString()) ?? null,
     };
