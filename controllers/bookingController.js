@@ -1,6 +1,7 @@
 import { getCollections, inTransaction } from "../config/db.js";
 import { board, checkTicket } from "../services/boarding.js";
 import { HOLD_MINUTES, holdEnds, withDetails } from "../services/bookings.js";
+import { savePassports } from "../services/passports.js";
 import { findIntent, paysFor, recordPayment } from "../services/payments.js";
 import { dollars } from "../services/refundRules.js";
 import { cancelTicket } from "../services/refunds.js";
@@ -10,13 +11,13 @@ import { HttpError } from "../utils/httpError.js";
 
 const NEWEST = { createdAt: -1 };
 
-/** Passport numbers are kept for flights abroad only, and needed for each passenger there. */
-const passengersFor = (ticket, passengers) => {
-  if (ticket.flightType !== "international") return passengers.map(({ name }) => ({ name }));
+/** Passport numbers are needed on flights abroad, and not kept for any other trip. */
+const passportsFor = (ticket, passengers) => {
+  if (ticket.flightType !== "international") return null;
   if (passengers.some(({ passport }) => !passport)) {
     throw new HttpError(400, "Enter the passport number of each passenger.");
   }
-  return passengers;
+  return passengers.map(({ passport }) => passport);
 };
 
 /** The boarding point someone chose, when the trip has any. Kept whole, so the ticket reads the same later. */
@@ -48,6 +49,7 @@ export const createBooking = async (req, res) => {
     }
     const { name, price, item } = checkChoice(ticket, await seatUseOf(ticketId, session), req.body);
 
+    const passports = passportsFor(ticket, req.body.passengers);
     const held = {
       userId: req.user._id,
       ticketId,
@@ -58,7 +60,7 @@ export const createBooking = async (req, res) => {
       quantity: selectedSeats.length,
       totalPrice: price * selectedSeats.length,
       selectedSeats,
-      passengers: passengersFor(ticket, req.body.passengers),
+      passengers: req.body.passengers.map((passenger) => ({ name: passenger.name })),
       phone,
       ...boardingFor(ticket, req.body.boardingPoint),
       status: "held",
@@ -67,6 +69,7 @@ export const createBooking = async (req, res) => {
       updatedAt: now,
     };
     await bookings.insertOne(held, { session });
+    if (passports) await savePassports(held, passports, session);
     return held;
   });
   const [details] = await withDetails([booking], { forTraveller: true });
@@ -140,10 +143,8 @@ export const boardPassengers = async (req, res) => {
 };
 
 /** Vendors call people whose trip was cancelled. For a ticket someone gave back, they only need the money. */
-const forVendor = ({ passengers, phone, user, ...booking }) => {
-  if (booking.cancelledBy === "traveller") return booking;
-  return { ...booking, phone, user, passengers: passengers?.map(({ name }) => ({ name })) };
-};
+const forVendor = ({ passengers, phone, user, ...booking }) =>
+  booking.cancelledBy === "traveller" ? booking : { ...booking, phone, user, passengers };
 
 /** The bookings people paid for on a vendor's trips: those that stand, and those that were cancelled later. */
 export const getVendorBookings = async (req, res) => {

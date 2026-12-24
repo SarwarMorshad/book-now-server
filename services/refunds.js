@@ -1,6 +1,7 @@
 import { getCollections, inTransaction } from "../config/db.js";
 import { HttpError } from "../utils/httpError.js";
 import { keepsSeats } from "./bookings.js";
+import { deletePassports } from "./passports.js";
 import { dollars, refundNow } from "./refundRules.js";
 import { hasLeft } from "./tickets.js";
 
@@ -60,19 +61,23 @@ export const cancelTicket = async (stripe, booking, expected) => {
     throw new HttpError(409, `You would now get ${dollars(refund.amount)} back. Check it and try again.`);
   }
   const now = new Date();
-  const { matchedCount } = await bookings.updateOne(
-    { _id: booking._id, status: "paid", boardedAt: null },
-    {
-      $set: {
-        status: "ticketCancelled",
-        cancelledBy: "traveller",
-        cancelledAt: now,
-        updatedAt: now,
-        refund: { ...refund, status: refund.amount ? "waiting" : "none" },
+  await inTransaction(async (session) => {
+    const { matchedCount } = await bookings.updateOne(
+      { _id: booking._id, status: "paid", boardedAt: null },
+      {
+        $set: {
+          status: "ticketCancelled",
+          cancelledBy: "traveller",
+          cancelledAt: now,
+          updatedAt: now,
+          refund: { ...refund, status: refund.amount ? "waiting" : "none" },
+        },
       },
-    },
-  );
-  if (!matchedCount) throw new HttpError(409, "This ticket was used or cancelled a moment ago.");
+      { session },
+    );
+    if (!matchedCount) throw new HttpError(409, "This ticket was used or cancelled a moment ago.");
+    await deletePassports({ _id: booking._id }, session);
+  });
   const { waiting } = refund.amount ? await sendRefunds(stripe, { _id: booking._id }) : { waiting: 0 };
   return { ...refund, isWaiting: waiting > 0 };
 };
@@ -115,6 +120,7 @@ export const cancelTrip = async (stripe, ticket, by) => {
         ],
         { session },
       );
+      await deletePassports({ ticketId }, session);
       return held;
     });
     // Stops card forms that are still open. One that was just paid is given back by recordPayment.

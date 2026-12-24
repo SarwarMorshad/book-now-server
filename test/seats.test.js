@@ -136,9 +136,10 @@ describe("travel classes", () => {
     assert.equal((await ask(["5A", "5B"], { ticket: abroad })).status, 400);
     assert.equal((await ask(["5A"], { ticket: abroad, passport: "a1" })).status, 400);
     const { booking } = (await ask(["5A", "5B"], { ticket: abroad, passport: "ab1234567" })).body;
-    assert.deepEqual(booking.passengers[1], { name: "Rider 5B", passport: "AB1234567" });
+    assert.deepEqual(booking.passengers[1], { name: "Rider 5B" });
     const { booking: home } = (await ask(["A1"], { passport: "AB1234567" })).body;
     assert.deepEqual(home.passengers, [{ name: "Rider A1" }]);
+    assert.equal(await s.db.passports.countDocuments({ _id: new s.ObjectId(home._id) }), 0);
   });
 
   it("keep the boarding point someone chose", async () => {

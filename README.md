@@ -23,6 +23,7 @@ The first `dev:local` or `test` run downloads a copy of MongoDB, which takes a m
 | --- | --- |
 | `DB_USER`, `DB_PASSWORD`, `DB_CLUSTER`, `DB_NAME` | MongoDB Atlas |
 | `JWT_SECRET` | Signs sessions. At least 32 characters. Changing it logs everyone out |
+| `PASSPORT_KEY` | Locks passport numbers. At least 32 characters, not the same as `JWT_SECRET`. Without it nobody can book flights abroad. Changing it makes the saved numbers unreadable |
 | `STRIPE_SECRET_KEY` | Stripe secret key |
 | `STRIPE_WEBHOOK_SECRET` | Proves that a payment message came from Stripe. See below |
 | `CLIENT_URL` | Optional. One more website address that may use this server |
@@ -92,6 +93,15 @@ an admin sends it again.
 ## Checking tickets
 
 `services/boarding.js`. The QR on a paid ticket holds a code signed with `JWT_SECRET`, so a new secret also makes QR codes that were printed or saved before stop working. The booking number still works then. A ticket can be used once, from 12 hours before the trip leaves until 12 hours after, and only by the vendor who sold it. A used ticket can't be cancelled by the traveller.
+
+## Passport numbers
+
+`services/passports.js`. Only flights abroad ask for them. They are kept apart from the booking, in `passports`,
+encrypted with `PASSPORT_KEY` (AES-256-GCM). The only answer that holds them is `POST /bookings/check`, for the vendor
+who sells the trip, while people can still travel on the ticket.
+
+MongoDB deletes them by itself (an index on `deleteAt`): 7 days after the trip leaves, or 3 days after booking when
+nobody pays. Cancelling a paid ticket or a whole trip deletes them at once.
 
 ## Security rules
 
