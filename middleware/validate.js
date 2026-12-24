@@ -55,6 +55,8 @@ export const booking = z
     message: "Enter the name of each passenger.",
   });
 
+export const ticketReturn = z.object({ refund: z.number("Check the refund and try again.").min(0) });
+
 export const paymentStart = z.object({ bookingId: id });
 export const paymentDone = z.object({
   bookingId: id,

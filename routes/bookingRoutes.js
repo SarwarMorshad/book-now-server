@@ -2,7 +2,7 @@ import { Router } from "express";
 import * as bookings from "../controllers/bookingController.js";
 import { allow, authenticate } from "../middleware/auth.js";
 import { byPerson } from "../middleware/rateLimits.js";
-import { body, booking, idParam } from "../middleware/validate.js";
+import { body, booking, idParam, ticketReturn } from "../middleware/validate.js";
 
 export default (stripe) =>
   Router()
@@ -12,4 +12,5 @@ export default (stripe) =>
     .get("/my-bookings", bookings.getUserBookings)
     .get("/vendor", allow("vendor"), bookings.getVendorBookings)
     .get("/:bookingId", bookings.getBookingById)
-    .patch("/:bookingId/cancel", byPerson(40), bookings.cancelBooking(stripe));
+    .patch("/:bookingId/cancel", byPerson(40), bookings.cancelBooking(stripe))
+    .patch("/:bookingId/cancel-ticket", byPerson(40), body(ticketReturn), bookings.cancelPaidTicket(stripe));
