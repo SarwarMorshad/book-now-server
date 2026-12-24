@@ -161,6 +161,8 @@ export const startServer = async () => {
     addBooking,
     ObjectId,
     db: getCollections(),
+    /** Takes the database away while the server keeps running. */
+    stopDatabase: () => mongo.stop(),
     stop: async () => {
       await new Promise((resolve) => server.close(resolve));
       await closeDB();
