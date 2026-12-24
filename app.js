@@ -57,10 +57,10 @@ export const createApp = ({ verifyIdToken, stripe }) => {
   app.use("/api", byAddress(), express.json({ limit: "50kb" }));
   app.get("/api/health", health);
   app.use("/api/auth", authRoutes(verifyIdToken));
-  app.use("/api/tickets", ticketRoutes());
+  app.use("/api/tickets", ticketRoutes(stripe));
   app.use("/api/bookings", bookingRoutes(stripe));
   app.use("/api/payments", paymentRoutes(stripe));
-  app.use("/api/admin", adminRoutes());
+  app.use("/api/admin", adminRoutes(stripe));
 
   app.use((req, res) => res.status(404).json({ success: false, message: "We can't find this." }));
   app.use(onError);

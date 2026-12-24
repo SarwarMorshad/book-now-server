@@ -1,6 +1,8 @@
 import { getCollections, inTransaction } from "../config/db.js";
 import { HOLD_MINUTES, holdEnds, withDetails } from "../services/bookings.js";
 import { findIntent, paysFor, recordPayment } from "../services/payments.js";
+import { dollars } from "../services/refundRules.js";
+import { cancelTicket } from "../services/refunds.js";
 import { checkChoice, seatUseOf } from "../services/seats.js";
 import { hasLeft, onSale } from "../services/tickets.js";
 import { HttpError } from "../utils/httpError.js";
@@ -111,6 +113,19 @@ export const cancelBooking = (stripe) => async (req, res) => {
   );
   if (!matchedCount) throw new HttpError(409, "Only seats waiting for payment can be let go.");
   res.json({ success: true, message: "Seats let go" });
+};
+
+/** Cancels a paid ticket and gives back what the rules allow. `refund` is the amount the traveller was shown. */
+export const cancelPaidTicket = (stripe) => async (req, res) => {
+  const booking = await getCollections().bookings.findOne({ _id: req.ids.bookingId, userId: req.user._id });
+  if (!booking) throw new HttpError(404, "We can't find this booking.");
+  const { amount, isWaiting } = await cancelTicket(stripe, booking, req.body.refund);
+  const message = isWaiting
+    ? `Ticket cancelled. We could not send your ${dollars(amount)} yet, but it is on our list.`
+    : amount
+      ? `Ticket cancelled. ${dollars(amount)} is on its way to your card.`
+      : "Ticket cancelled";
+  res.json({ success: true, message });
 };
 
 /** The paid bookings for a vendor's trips, with the names of the passengers. */
