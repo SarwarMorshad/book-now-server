@@ -48,7 +48,8 @@ export const openIntent = async (stripe, booking) => {
 
 /**
  * Marks the booking as paid and keeps a record: both or nothing, and only once. A payment that came after the
- * time ran out still counts while the seats are free. If someone else has them by then, the money goes back.
+ * time ran out still counts while the seats are free. If someone else has them by then, or
+ * the trip was cancelled, the money goes back.
  */
 export const recordPayment = async (stripe, booking, intent) => {
   const { bookings, tickets, transactions } = getCollections();
@@ -60,10 +61,13 @@ export const recordPayment = async (stripe, booking, intent) => {
       { session },
     );
     const current = await bookings.findOne({ _id: booking._id }, { session });
-    if (current.status === "paid") return current.paymentIntentId === intent.id ? "done" : "paid twice";
+    // Stripe can repeat an old message after the ticket was cancelled. That must not bring it back.
+    if (["paid", "ticketCancelled"].includes(current.status))
+      return current.paymentIntentId === intent.id ? "done" : "paid twice";
     if (current.status === "refunded") return "refund";
     const { taken } = await seatUseOf(booking.ticketId, session, booking._id);
-    if (!ticket || current.selectedSeats.some((seat) => taken.has(seat))) return "refund";
+    if (!ticket || ticket.verificationStatus === "cancelled") return "trip cancelled";
+    if (current.selectedSeats.some((seat) => taken.has(seat))) return "refund";
 
     const now = new Date();
     await bookings.updateOne(
@@ -99,8 +103,11 @@ export const recordPayment = async (stripe, booking, intent) => {
   }
   const now = new Date();
   await bookings.updateOne(
-    { _id: booking._id, status: { $nin: ["paid", "refunded"] } },
+    { _id: booking._id, status: { $in: ["held", "cancelled"] } },
     { $set: { status: "refunded", refundedAt: now, updatedAt: now } },
   );
+  if (outcome === "trip cancelled") {
+    throw new HttpError(409, "The vendor cancelled this trip. We gave your money back.");
+  }
   throw new HttpError(409, "Your time to pay ran out and someone else took these seats. We gave your money back.");
 };

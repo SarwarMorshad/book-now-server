@@ -1,4 +1,5 @@
 import { getCollections } from "../config/db.js";
+import { refundNow } from "./refundRules.js";
 import { leavesAt, PUBLIC_FIELDS } from "./tickets.js";
 
 /** How long someone has to pay before their seats go back on sale. */
@@ -23,7 +24,8 @@ const shownStatus = ({ status, holdUntil }, now) => {
 
 const byId = (list) => new Map(list.map((item) => [item._id.toString(), item]));
 
-/** Adds the ticket and the traveller to each booking. Travellers do not get the vendor's email. */
+/** Adds the ticket and the traveller to each booking. Travellers do not get the vendor's email, but
+ * they do get what cancelling a paid ticket now would give back (`refundNow`, null once the trip has left). */
 export const withDetails = async (bookings, { forTraveller = false } = {}) => {
   const { tickets, users } = getCollections();
   const [ticketList, userList] = await Promise.all([
@@ -37,10 +39,14 @@ export const withDetails = async (bookings, { forTraveller = false } = {}) => {
   const ticketOf = byId(ticketList);
   const userOf = byId(userList);
   const now = new Date();
-  return bookings.map((booking) => ({
-    ...booking,
-    ...shownStatus(booking, now),
-    ticket: ticketOf.get(booking.ticketId.toString()) ?? null,
-    user: userOf.get(booking.userId.toString()) ?? null,
-  }));
+  return bookings.map((booking) => {
+    const ticket = ticketOf.get(booking.ticketId.toString()) ?? null;
+    return {
+      ...booking,
+      ...shownStatus(booking, now),
+      ...(forTraveller && booking.status === "paid" && { refundNow: ticket && refundNow(ticket, booking, now) }),
+      ticket,
+      user: userOf.get(booking.userId.toString()) ?? null,
+    };
+  });
 };

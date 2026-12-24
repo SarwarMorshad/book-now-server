@@ -1,5 +1,6 @@
 import { getCollections, inTransaction } from "../config/db.js";
 import { classGuide, planOf, sameSeats, withClasses } from "../services/classes.js";
+import { cancelTrip } from "../services/refunds.js";
 import { seatUseOf, withSeats } from "../services/seats.js";
 import { PUBLIC_FIELDS, onSale, sameJourney } from "../services/tickets.js";
 import { HttpError } from "../utils/httpError.js";
@@ -57,6 +58,7 @@ const findOwnTicket = async ({ ids, user }) => {
   const ticket = await getCollections().tickets.findOne({ _id: ids.ticketId, vendorEmail: user.email });
   if (!ticket) throw new HttpError(404, "We can't find this ticket.");
   if (ticket.verificationStatus === "rejected") throw new HttpError(400, "A rejected ticket can't be changed.");
+  if (ticket.verificationStatus === "cancelled") throw new HttpError(409, "A cancelled trip can't be changed.");
   return ticket;
 };
 
@@ -85,7 +87,8 @@ export const updateTicket = async (req, res) => {
   const { tickets } = getCollections();
   const { ticket, recheck } = await inTransaction(async (session) => {
     // Nobody can request seats while this runs. See createBooking.
-    const before = await tickets.findOneAndUpdate({ _id }, { $inc: { requestCount: 1 } }, { session });
+    const stillOn = { _id, verificationStatus: { $ne: "cancelled" } };
+    const before = await tickets.findOneAndUpdate(stillOn, { $inc: { requestCount: 1 } }, { session });
     if (!before) throw new HttpError(404, "We can't find this ticket.");
     const after = withClasses({ ...before, ...req.body });
     const moved = !sameJourney(before, after);
@@ -109,6 +112,19 @@ export const updateTicket = async (req, res) => {
   });
   const message = recheck ? "Saved. An admin will check the trip before it goes back on sale." : "Changes saved";
   res.json({ success: true, message, ticket });
+};
+
+/** For a trip people have booked. Everyone who paid gets all of their money back. */
+export const cancelVendorTrip = (stripe) => async (req, res) => {
+  const ticket = await getCollections().tickets.findOne({ _id: req.ids.ticketId, vendorEmail: req.user.email });
+  if (!ticket) throw new HttpError(404, "We can't find this ticket.");
+  const { sent, waiting } = await cancelTrip(stripe, ticket);
+  const message = waiting
+    ? `Trip cancelled. ${sent} refunded, ${waiting} still waiting to be sent.`
+    : sent
+      ? "Trip cancelled. Everyone who paid gets their money back."
+      : "Trip cancelled";
+  res.json({ success: true, message, sent, waiting });
 };
 
 export const deleteTicket = async (req, res) => {

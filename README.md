@@ -64,15 +64,27 @@ All addresses start with `/api`. Send `Authorization: Bearer <token>` where a lo
 | `PATCH /auth/update-profile` | Logged in | Name and picture |
 | `GET /tickets`, `/tickets/latest`, `/tickets/advertised`, `/tickets/:id` | Anyone | Trips on sale |
 | `GET /tickets/vendor/my-tickets`, `POST /tickets`, `PATCH` and `DELETE /tickets/:id` | Vendor | Own trips |
+| `PATCH /tickets/:id/cancel` | Vendor | Cancel an own trip. Everyone who paid gets all of it back |
 | `POST /bookings`, `GET /bookings/my-bookings` | Logged in | Hold seats for 15 minutes, own bookings |
 | `GET /bookings/:id` | Its traveller, its vendor, admin | One booking |
 | `PATCH /bookings/:id/cancel` | Its traveller | Let held seats go |
+| `PATCH /bookings/:id/cancel-ticket` | Its traveller | Cancel a paid ticket, with the refund the rules allow |
 | `GET /bookings/vendor` | Vendor | Paid bookings on own trips |
 | `POST /payments/create-payment-intent`, `POST /payments/confirm-payment`, `GET /payments/transactions` | Logged in | Pay |
 | `POST /payments/webhook` | Stripe, by its signature | Finished payments |
 | `GET /admin/tickets`, `/admin/users`, `/admin/bookings` | Admin | Lists |
 | `PATCH /admin/tickets/:id/approve`, `/reject`, `/advertise` | Admin | Check trips |
+| `POST /admin/refunds/send` | Admin | Send refunds again that Stripe did not take |
 | `PATCH /admin/users/:id/role`, `/fraud`, `/remove-fraud` | Admin | People |
+
+## Refunds
+
+The rules are in `services/refundRules.js`: 90% back more than 24 hours before the trip leaves, 50% from 6 to 24 hours,
+nothing later, and everything when the vendor cancels. **The website explains them too, in its `src/utils/refunds.js`.
+Change both together.**
+
+A ticket is cancelled first and the refund follows. One that Stripe does not take stays `waiting` on the booking until
+an admin sends it again.
 
 ## Security rules
 

@@ -5,7 +5,7 @@ import { body, idParam, newTicket, ticketChanges } from "../middleware/validate.
 
 const vendor = [authenticate, allow("vendor")];
 
-export default () =>
+export default (stripe) =>
   Router()
     .param("ticketId", idParam)
     .get("/", tickets.getAllTickets)
@@ -17,4 +17,5 @@ export default () =>
     .get("/:ticketId/seats", tickets.getSeatPlan)
     .post("/", vendor, notBlocked, body(newTicket), tickets.addTicket)
     .patch("/:ticketId", vendor, notBlocked, body(ticketChanges), tickets.updateTicket)
+    .patch("/:ticketId/cancel", vendor, notBlocked, tickets.cancelVendorTrip(stripe))
     .delete("/:ticketId", vendor, notBlocked, tickets.deleteTicket);

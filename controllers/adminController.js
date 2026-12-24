@@ -1,5 +1,6 @@
 import { getCollections } from "../config/db.js";
 import { withDetails } from "../services/bookings.js";
+import { sendRefunds } from "../services/refunds.js";
 import { withSeats } from "../services/seats.js";
 import { HttpError } from "../utils/httpError.js";
 
@@ -8,10 +9,11 @@ const MAX_ON_HOME = 6;
 
 const changeTicket = async (_id, changes) => {
   const { matchedCount } = await getCollections().tickets.updateOne(
-    { _id },
+    // Its travellers have their money back, so it must not go on sale again.
+    { _id, verificationStatus: { $ne: "cancelled" } },
     { $set: { ...changes, updatedAt: new Date() } },
   );
-  if (!matchedCount) throw new HttpError(404, "We can't find this ticket.");
+  if (!matchedCount) throw new HttpError(404, "This trip was cancelled or deleted.");
 };
 
 export const getAllTickets = async (req, res) => {
@@ -97,4 +99,11 @@ export const unblockVendor = async (req, res) => {
 export const getAllBookings = async (req, res) => {
   const list = await getCollections().bookings.find().sort(NEWEST).toArray();
   res.json({ success: true, bookings: await withDetails(list) });
+};
+
+/** Tries the refunds again that Stripe did not take the first time. */
+export const sendWaitingRefunds = (stripe) => async (req, res) => {
+  const { sent, waiting } = await sendRefunds(stripe);
+  const message = waiting ? `${sent} sent, ${waiting} still waiting. Look at them in Stripe.` : `${sent} sent`;
+  res.json({ success: true, message, sent, waiting });
 };
