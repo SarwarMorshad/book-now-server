@@ -107,7 +107,7 @@ export const recordPayment = async (stripe, booking, intent) => {
     { $set: { status: "refunded", refundedAt: now, updatedAt: now } },
   );
   if (outcome === "trip cancelled") {
-    throw new HttpError(409, "The vendor cancelled this trip. We gave your money back.");
+    throw new HttpError(409, "This trip was cancelled. We gave your money back.");
   }
   throw new HttpError(409, "Your time to pay ran out and someone else took these seats. We gave your money back.");
 };

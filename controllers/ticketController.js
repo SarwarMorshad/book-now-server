@@ -118,13 +118,7 @@ export const updateTicket = async (req, res) => {
 export const cancelVendorTrip = (stripe) => async (req, res) => {
   const ticket = await getCollections().tickets.findOne({ _id: req.ids.ticketId, vendorEmail: req.user.email });
   if (!ticket) throw new HttpError(404, "We can't find this ticket.");
-  const { sent, waiting } = await cancelTrip(stripe, ticket);
-  const message = waiting
-    ? `Trip cancelled. ${sent} refunded, ${waiting} still waiting to be sent.`
-    : sent
-      ? "Trip cancelled. Everyone who paid gets their money back."
-      : "Trip cancelled";
-  res.json({ success: true, message, sent, waiting });
+  res.json({ success: true, ...(await cancelTrip(stripe, ticket, "vendor")) });
 };
 
 export const deleteTicket = async (req, res) => {
