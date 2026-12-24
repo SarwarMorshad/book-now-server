@@ -14,5 +14,21 @@ export const leavesAt = ({ departureDate, departureTime }) => {
 
 export const hasLeft = (ticket) => leavesAt(ticket) <= new Date();
 
+// What an admin approves and a traveller pays for.
+const JOURNEY = [
+  "fromLocation",
+  "toLocation",
+  "transportType",
+  "flightType",
+  "departureDate",
+  "departureTime",
+  "durationMinutes",
+  "boardingPoints",
+];
+// Older trips have no boarding points at all, which is the same as an empty list.
+const asText = (value) => JSON.stringify(Array.isArray(value) && !value.length ? null : (value ?? null));
+
+export const sameJourney = (a, b) => JOURNEY.every((field) => asText(a[field]) === asText(b[field]));
+
 /** The public does not need these, the vendor's email address above all. */
 export const PUBLIC_FIELDS = { vendorEmail: 0, isHidden: 0, requestCount: 0 };

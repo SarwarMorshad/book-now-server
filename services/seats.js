@@ -24,18 +24,21 @@ const seatUse = async (ticketIds, session, except) => {
 export const seatUseOf = async (ticketId, session, except) =>
   (await seatUse([ticketId], session, except)).get(ticketId.toString());
 
-/** Adds how many places a trip has (`seats`) and how many are free (`quantity`), for each class and in all. */
+/**
+ * Adds how many places a trip has (`seats`) and how many are free (`quantity`), for each class and in all,
+ * and whether anyone has booked (`isBooked`).
+ */
 export const withSeats = async (tickets) => {
   const uses = await seatUse(tickets.map(({ _id }) => _id));
   return tickets.map((ticket) => {
-    const { taken } = uses.get(ticket._id.toString());
+    const { taken, bookings } = uses.get(ticket._id.toString());
     const classes = planOf(ticket).map(({ sections, ...kind }, i) => {
       const names = seatNames({ sections });
       const free = ticket.isClosed ? 0 : names.filter((name) => !taken.has(name)).length;
       return { ...kind, units: ticket.classes[i].units, seats: names.length, free };
     });
     const sum = (field) => classes.reduce((total, kind) => total + kind[field], 0);
-    return { ...ticket, classes, seats: sum("seats"), quantity: sum("free") };
+    return { ...ticket, classes, seats: sum("seats"), quantity: sum("free"), isBooked: bookings > 0 };
   });
 };
 
