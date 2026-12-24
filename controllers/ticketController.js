@@ -1,7 +1,7 @@
 import { getCollections, inTransaction } from "../config/db.js";
 import { classGuide, planOf, sameSeats, withClasses } from "../services/classes.js";
 import { seatUseOf, withSeats } from "../services/seats.js";
-import { PUBLIC_FIELDS, onSale } from "../services/tickets.js";
+import { PUBLIC_FIELDS, onSale, sameJourney } from "../services/tickets.js";
 import { HttpError } from "../utils/httpError.js";
 
 const NEWEST = { createdAt: -1 };
@@ -83,23 +83,44 @@ export const addTicket = async (req, res) => {
 export const updateTicket = async (req, res) => {
   const { _id } = await findOwnTicket(req);
   const { tickets } = getCollections();
-  const ticket = await inTransaction(async (session) => {
+  const { ticket, recheck } = await inTransaction(async (session) => {
     // Nobody can request seats while this runs. See createBooking.
     const before = await tickets.findOneAndUpdate({ _id }, { $inc: { requestCount: 1 } }, { session });
     if (!before) throw new HttpError(404, "We can't find this ticket.");
     const after = withClasses({ ...before, ...req.body });
-    if (!sameSeats(before, after) && (await seatUseOf(_id, session)).bookings) {
-      throw new HttpError(409, "People have booked seats, so you can't change the classes or the number of seats.");
+    const moved = !sameJourney(before, after);
+    if ((moved || !sameSeats(before, after)) && (await seatUseOf(_id, session)).bookings) {
+      throw new HttpError(
+        409,
+        moved
+          ? "People have booked seats, so you can't change the route, the times or where people board."
+          : "People have booked seats, so you can't change the classes or the number of seats.",
+      );
     }
+    // An admin approved the old journey, not this one.
+    const recheck = moved && before.verificationStatus === "approved";
     const { flightType, classes, price } = after;
     const changes = { ...req.body, flightType, classes, price, updatedAt: new Date() };
-    return tickets.findOneAndUpdate({ _id }, { $set: changes }, { returnDocument: "after", session });
+    if (recheck) Object.assign(changes, { verificationStatus: "pending", isAdvertised: false });
+    return {
+      ticket: await tickets.findOneAndUpdate({ _id }, { $set: changes }, { returnDocument: "after", session }),
+      recheck,
+    };
   });
-  res.json({ success: true, message: "Changes saved", ticket });
+  const message = recheck ? "Saved. An admin will check the trip before it goes back on sale." : "Changes saved";
+  res.json({ success: true, message, ticket });
 };
 
 export const deleteTicket = async (req, res) => {
-  const ticket = await findOwnTicket(req);
-  await getCollections().tickets.deleteOne({ _id: ticket._id });
+  const { _id } = await findOwnTicket(req);
+  const { tickets } = getCollections();
+  await inTransaction(async (session) => {
+    // Nobody can book seats while this runs. See createBooking.
+    await tickets.updateOne({ _id }, { $inc: { requestCount: 1 } }, { session });
+    if ((await seatUseOf(_id, session)).bookings) {
+      throw new HttpError(409, "People have booked seats, so you can't delete this trip. You can stop selling it.");
+    }
+    await tickets.deleteOne({ _id }, { session });
+  });
   res.json({ success: true, message: "Ticket deleted" });
 };
