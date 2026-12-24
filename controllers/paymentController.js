@@ -29,7 +29,7 @@ export const createPaymentIntent = (stripe) => async (req, res) => {
   }
   if (booking.holdUntil <= new Date()) throw new HttpError(409, "Your time to pay ran out. Choose your seats again.");
   const ticket = await getCollections().tickets.findOne({ _id: booking.ticketId });
-  if (ticket?.verificationStatus === "cancelled") throw new HttpError(409, "The vendor cancelled this trip.");
+  if (ticket?.verificationStatus === "cancelled") throw new HttpError(409, "This trip was cancelled.");
   if (!ticket || hasLeft(ticket)) throw new HttpError(409, "This trip has left, so you can't pay for it.");
   res.json({ success: true, clientSecret: intent.client_secret });
 };

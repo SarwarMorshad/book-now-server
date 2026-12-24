@@ -1,6 +1,6 @@
 import { getCollections } from "../config/db.js";
 import { withDetails } from "../services/bookings.js";
-import { sendRefunds } from "../services/refunds.js";
+import { cancelTrip, sendRefunds } from "../services/refunds.js";
 import { withSeats } from "../services/seats.js";
 import { HttpError } from "../utils/httpError.js";
 
@@ -29,6 +29,13 @@ export const approveTicket = async (req, res) => {
 export const rejectTicket = async (req, res) => {
   await changeTicket(req.ids.ticketId, { verificationStatus: "rejected", isAdvertised: false });
   res.json({ success: true, message: "Ticket rejected" });
+};
+
+/** For when the vendor can't or won't, above all after they were blocked. */
+export const cancelAnyTrip = (stripe) => async (req, res) => {
+  const ticket = await getCollections().tickets.findOne({ _id: req.ids.ticketId });
+  if (!ticket) throw new HttpError(404, "We can't find this ticket.");
+  res.json({ success: true, ...(await cancelTrip(stripe, ticket, "admin")) });
 };
 
 export const toggleAdvertisement = async (req, res) => {
