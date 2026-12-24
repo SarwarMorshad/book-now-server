@@ -1,6 +1,7 @@
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 import { ObjectId } from "mongodb";
 import { MongoMemoryReplSet } from "mongodb-memory-server-core";
+import Stripe from "stripe";
 import { createApp } from "../app.js";
 import { closeDB, connectDB, getCollections } from "../config/db.js";
 import { createTokenVerifier } from "../utils/firebaseToken.js";
@@ -27,6 +28,8 @@ const fakeStripe = () => {
   };
   const given = [];
   return {
+    // The real signature check. It needs no connection and no real key.
+    webhooks: new Stripe("sk_test_none").webhooks,
     intents,
     given,
     add,
@@ -60,6 +63,7 @@ const fakeStripe = () => {
 /** A real server with its own empty database in memory. Nothing here can reach the real one. */
 export const startServer = async () => {
   process.env.JWT_SECRET = "only-for-tests-only-for-tests-only-for-tests";
+  process.env.STRIPE_WEBHOOK_SECRET = "whsec_only_for_tests";
   const mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
   await connectDB({ uri: mongo.getUri(), name: "test" });
 
