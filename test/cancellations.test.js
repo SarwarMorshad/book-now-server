@@ -303,9 +303,9 @@ describe("an admin cancelling a trip", () => {
 
 describe("what a vendor sees of cancelled bookings", () => {
   const seen = async () => (await s.call("GET", "/bookings/vendor", { as: vendor })).body;
-  const details = { phone: "01711 222333", passengers: [{ name: "Nusrat", passport: "AB1234567" }] };
+  const details = { phone: "01711 222333", passengers: [{ name: "Nusrat" }] };
 
-  it("is who to call after a cancelled trip, without passport numbers", async () => {
+  it("is who to call after a cancelled trip", async () => {
     const booking = await buy(user, ["A1"]);
     await s.db.bookings.updateOne({ _id: booking._id }, { $set: details });
     await cancelTrip();

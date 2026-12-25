@@ -1,5 +1,6 @@
 import { getCollections, inTransaction } from "../config/db.js";
 import { HttpError } from "../utils/httpError.js";
+import { keepForTrip } from "./passports.js";
 import { seatUseOf } from "./seats.js";
 
 const CURRENCY = "usd";
@@ -75,6 +76,7 @@ export const recordPayment = async (stripe, booking, intent) => {
       { $set: { status: "paid", paymentIntentId: intent.id, paidAt: now, updatedAt: now } },
       { session },
     );
+    await keepForTrip(booking._id, ticket, session);
     await transactions.insertOne(
       {
         bookingId: booking._id,
