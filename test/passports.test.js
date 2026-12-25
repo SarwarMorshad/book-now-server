@@ -15,8 +15,8 @@ beforeEach(async () => {
   [vendor, user] = [await s.addUser({ role: "vendor" }), await s.addUser()];
   flight = await s.addTicket(vendor, {
     transportType: "plane",
-    flightType: "international",
-    classes: [{ key: "economyInternational", price: 400, units: 5 }],
+    needsPassport: true,
+    classes: [{ key: "economy", price: 400, units: 5 }],
   });
 });
 
@@ -24,10 +24,10 @@ const hold = async () => {
   const passengers = NUMBERS.map((passport, i) => ({ name: `Rider ${i + 1}`, passport }));
   const body = {
     ticketId: flight._id,
-    classKey: "economyInternational",
+    classKey: "economy",
     selectedSeats: ["5A", "5B"],
     passengers,
-    phone: "01711000000",
+    phone: "+49 151 23456789",
   };
   const reply = await s.call("POST", "/bookings", { as: user, body });
   assert.equal(reply.status, 201);
@@ -116,7 +116,7 @@ describe("deleting passport numbers", () => {
     assert.ok(unpaid > 2.9 * DAY && unpaid <= 3 * DAY);
     await s.db.bookings.deleteMany({ ticketId: flight._id });
     const { deleteAt } = await saved(await buy());
-    assert.equal(deleteAt.toISOString(), "2030-01-08T03:30:00.000Z");
+    assert.equal(deleteAt.toISOString(), "2030-01-08T08:30:00.000Z");
   });
 
   it("is done by the database when the time has come", async () => {

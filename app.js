@@ -5,6 +5,7 @@ import helmet from "helmet";
 import morgan from "morgan";
 import { HttpError } from "./utils/httpError.js";
 import { health } from "./controllers/healthController.js";
+import { getPlaces } from "./controllers/placeController.js";
 import { stripeWebhook } from "./controllers/webhookController.js";
 import { byAddress } from "./middleware/rateLimits.js";
 import adminRoutes from "./routes/adminRoutes.js";
@@ -56,6 +57,7 @@ export const createApp = ({ verifyIdToken, stripe }) => {
   app.post("/api/payments/webhook", express.raw({ type: () => true, limit: "500kb" }), stripeWebhook(stripe));
   app.use("/api", byAddress(), express.json({ limit: "50kb" }));
   app.get("/api/health", health);
+  app.get("/api/places", getPlaces);
   app.use("/api/auth", authRoutes(verifyIdToken));
   app.use("/api/tickets", ticketRoutes(stripe));
   app.use("/api/bookings", bookingRoutes(stripe));

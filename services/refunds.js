@@ -2,7 +2,7 @@ import { getCollections, inTransaction } from "../config/db.js";
 import { HttpError } from "../utils/httpError.js";
 import { keepsSeats } from "./bookings.js";
 import { deletePassports } from "./passports.js";
-import { dollars, refundNow } from "./refundRules.js";
+import { euros, refundNow } from "./refundRules.js";
 import { hasLeft } from "./tickets.js";
 
 const AT_ONCE = 5;
@@ -58,7 +58,7 @@ export const cancelTicket = async (stripe, booking, expected) => {
   const refund = ticket && refundNow(ticket, booking);
   if (!refund) throw new HttpError(409, "This trip has left, so the ticket can't be cancelled.");
   if (refund.amount < expected) {
-    throw new HttpError(409, `You would now get ${dollars(refund.amount)} back. Check it and try again.`);
+    throw new HttpError(409, `You would now get ${euros(refund.amount)} back. Check it and try again.`);
   }
   const now = new Date();
   await inTransaction(async (session) => {

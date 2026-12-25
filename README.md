@@ -25,7 +25,7 @@ GitHub runs the tests on every pull request (`.github/workflows/checks.yml`). Th
 | --- | --- |
 | `DB_USER`, `DB_PASSWORD`, `DB_CLUSTER`, `DB_NAME` | MongoDB Atlas |
 | `JWT_SECRET` | Signs sessions. At least 32 characters. Changing it logs everyone out |
-| `PASSPORT_KEY` | Locks passport numbers. At least 32 characters, not the same as `JWT_SECRET`. Without it nobody can book flights abroad. Changing it makes the saved numbers unreadable |
+| `PASSPORT_KEY` | Locks passport numbers. At least 32 characters, not the same as `JWT_SECRET`. Without it nobody can book flights that need them. Changing it makes the saved numbers unreadable |
 | `STRIPE_SECRET_KEY` | Stripe secret key |
 | `STRIPE_WEBHOOK_SECRET` | Proves that a payment message came from Stripe. See below |
 | `CLIENT_URL` | Optional. One more website address that may use this server |
@@ -54,6 +54,7 @@ Until the secret is set the address answers 503, and Stripe tries again later. A
 | `controllers/` | What each address does |
 | `services/` | Rules used in more than one place: what is on sale, payments |
 | `utils/` | Firebase tokens, sessions, errors |
+| `data/` | The list of cities, see below |
 | `scripts/`, `test/` | Local server and automated tests |
 
 ## API
@@ -63,6 +64,7 @@ All addresses start with `/api`. Send `Authorization: Bearer <token>` where a lo
 | Address | Who | What |
 | --- | --- | --- |
 | `GET /health` | Anyone | 200 when the server can reach its database and save in it, 503 when it can't. For an uptime service |
+| `GET /places` | Anyone | The cities people can travel between, with countries, time zones, stations and airports |
 | `POST /auth/register-or-login` | Anyone | Swaps a Firebase ID token (`idToken`) for a session of 7 days |
 | `POST /auth/logout` | Logged in | Ends all of this person's sessions. Devices still logged in to Firebase get a new one |
 | `PATCH /auth/update-profile` | Logged in | Name and picture |
@@ -85,6 +87,12 @@ All addresses start with `/api`. Send `Authorization: Bearer <token>` where a lo
 | `POST /admin/refunds/send` | Admin | Send refunds again that Stripe did not take |
 | `PATCH /admin/users/:id/role`, `/fraud`, `/remove-fraud` | Admin | People |
 
+## Cities
+
+`data/places.js` is made by `scripts/build-places.js` from three free sources: cities from [GeoNames](https://www.geonames.org) (CC BY 4.0), stations from [Trainline EU](https://github.com/trainline-eu/stations) (ODbL 1.0) and airports from [OurAirports](https://ourairports.com/data/) (public domain). Because of the station data, the list itself is under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/) too.
+
+To add or change a city, change the script and run it again. The steps are at the top of the script.
+
 ## Refunds
 
 The rules are in `services/refundRules.js`: 90% back more than 24 hours before the trip leaves, 50% from 6 to 24 hours,
@@ -100,7 +108,7 @@ an admin sends it again.
 
 ## Passport numbers
 
-`services/passports.js`. Only flights abroad ask for them. They are kept apart from the booking, in `passports`,
+`services/passports.js`. Only flights through passport control ask for them, such as Berlin to London. The server works that out from the two countries (`services/places.js`). They are kept apart from the booking, in `passports`,
 encrypted with `PASSPORT_KEY` (AES-256-GCM). The only answer that holds them is `POST /bookings/check`, for the vendor
 who sells the trip, while people can still travel on the ticket.
 

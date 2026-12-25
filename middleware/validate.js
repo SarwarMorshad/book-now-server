@@ -79,14 +79,13 @@ const ticket = z.object({
   fromLocation: text("city it leaves from"),
   toLocation: text("city it goes to"),
   transportType: z.enum(TRANSPORT, "Choose how people travel."),
-  flightType: z.enum(["domestic", "international"], "Choose domestic or international.").nullish(),
   classes: z
     .array(
       z.object({
         key: z.string("Choose a class.").max(40),
         price: z
           .number("Enter the price.")
-          .min(1, "The price must be at least $1.")
+          .min(1, "The price must be at least €1.")
           .max(100000, "This price is too high."),
         units: z.int("Enter how many there are.").min(1, "Enter 1 or more.").default(1),
       }),
@@ -100,7 +99,7 @@ const ticket = z.object({
     .int("Enter when it arrives.")
     .min(10, "It must arrive at least 10 minutes after it leaves.")
     .max(4320, "A trip can take 3 days at most."),
-  // A coach, train or flight number, or the name of a launch.
+  // A coach, train or flight number, or the name of a ferry.
   serviceNumber: z.string().trim().max(40, "The number is too long."),
   boardingPoints: z
     .array(z.object({ place: text("place to board", 60), time: clock }), "Add the boarding points again.")

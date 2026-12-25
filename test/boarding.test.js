@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, it } from "node:test";
-import { startServer } from "./setup.js";
+import { leavingIn, startServer } from "./setup.js";
 
 const HOUR = 3600000;
 let s, user, vendor, ticket;
@@ -14,11 +14,6 @@ beforeEach(async () => {
   ticket = await s.addTicket(vendor, leavingIn(2));
 });
 
-/** The departure fields of a trip that leaves this many hours from now, in Bangladesh time. */
-const leavingIn = (hours) => {
-  const [day, time] = new Date(Date.now() + (hours + 6) * HOUR).toISOString().split("T");
-  return { departureDate: new Date(day), departureTime: time.slice(0, 5) };
-};
 const paid = (fields = {}, trip = ticket) =>
   s.addBooking(user, trip, { status: "paid", paidAt: new Date(), selectedSeats: ["A1"], ...fields });
 const codeOf = async ({ _id }) => {

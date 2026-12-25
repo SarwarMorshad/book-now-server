@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, it, mock } from "node:test";
 import { refundNow } from "../services/refundRules.js";
-import { startServer } from "./setup.js";
+import { leavingIn, startServer } from "./setup.js";
 
 const HOUR = 3600000;
 let s, user, other, vendor, admin, ticket;
@@ -19,11 +19,6 @@ beforeEach(async () => {
   s.stripe.given.length = 0;
 });
 
-/** The departure fields of a trip that leaves this many hours from now, in Bangladesh time. */
-const leavingIn = (hours) => {
-  const [day, time] = new Date(Date.now() + (hours + 6) * HOUR).toISOString().split("T");
-  return { departureDate: new Date(day), departureTime: time.slice(0, 5) };
-};
 const buy = async (as = user, seats = ["A1", "A2"], trip = ticket) => {
   const booking = await s.addBooking(as, trip, { selectedSeats: seats });
   const { body } = await s.call("POST", "/payments/create-payment-intent", { as, body: { bookingId: booking._id } });
@@ -56,8 +51,8 @@ const whileStripeIsDown = async (work) => {
 
 describe("the refund rules", () => {
   it("give 90%, 50% or nothing, by the time that is left", () => {
-    const trip = { departureDate: "2030-01-10", departureTime: "12:00" };
-    const leaves = Date.parse("2030-01-10T06:00:00Z");
+    const trip = { departureDate: "2030-01-10", departureTime: "12:00", fromZone: "Europe/Berlin" };
+    const leaves = Date.parse("2030-01-10T11:00:00Z");
     const at = (hours, extra = 0) => refundNow(trip, { totalPrice: 25 }, new Date(leaves - hours * HOUR + extra));
     assert.deepEqual(at(24, -1), { percent: 90, amount: 22.5 });
     assert.deepEqual(at(24), { percent: 50, amount: 12.5 });
@@ -67,7 +62,7 @@ describe("the refund rules", () => {
   });
 
   it("round to whole cents", () => {
-    const trip = { departureDate: "2030-01-10", departureTime: "12:00" };
+    const trip = { departureDate: "2030-01-10", departureTime: "12:00", fromZone: "Europe/Berlin" };
     const early = new Date("2030-01-01");
     assert.equal(refundNow(trip, { totalPrice: 12.35 }, early).amount, 11.12);
     assert.equal(refundNow(trip, { totalPrice: 0.1 + 0.2 }, early).amount, 0.27);
@@ -82,7 +77,7 @@ describe("cancelling a paid ticket", () => {
     assert.deepEqual(await takenSeats(), ["A1", "A2"]);
 
     const reply = await cancel(booking, 22.5);
-    assert.deepEqual([reply.status, reply.body.message], [200, "Ticket cancelled. $22.50 is on its way to your card."]);
+    assert.deepEqual([reply.status, reply.body.message], [200, "Ticket cancelled. €22.50 is on its way to your card."]);
     assert.deepEqual(amounts(), [2250]);
     assert.equal(s.stripe.given[0].payment_intent, booking.intentId);
     const saved = await now(booking);
@@ -108,7 +103,7 @@ describe("cancelling a paid ticket", () => {
     const booking = await buy();
     const reply = await cancel(booking, 22.5);
     assert.equal(reply.status, 409);
-    assert.match(reply.body.message, /\$12\.50/);
+    assert.match(reply.body.message, /€12\.50/);
     assert.equal((await now(booking)).status, "paid");
     assert.equal((await cancel(booking, undefined)).status, 400);
     assert.equal((await cancel(booking, 12.5)).status, 200);
@@ -155,7 +150,7 @@ describe("a refund that Stripe does not take", () => {
     const booking = await buy();
     const reply = await whileStripeIsDown(() => cancel(booking, 22.5));
     assert.equal(reply.status, 200);
-    assert.match(reply.body.message, /could not send your \$22\.50 yet/);
+    assert.match(reply.body.message, /could not send your €22\.50 yet/);
     assert.deepEqual([(await now(booking)).status, (await now(booking)).refund.status], ["ticketCancelled", "waiting"]);
 
     const send = (as) => s.call("POST", "/admin/refunds/send", { as });
