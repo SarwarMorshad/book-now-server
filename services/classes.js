@@ -10,36 +10,30 @@ import { HttpError } from "../utils/httpError.js";
  */
 const coach = { unit: "coach", most: 6, rows: 12 };
 const row = { unit: "row", most: 40, rows: 1, section: 15 };
-const chairs = { ...row, row: "x_xxx_x" };
 // Cabins stand four across, two on each side of the corridor.
 const cabins = { unit: "cabin", most: 60, row: "xx_xx", section: 15, item: "cabin" };
 
 export const CLASSES = {
   bus: {
-    busAc28: { name: "AC (28 seats)", row: "x_xx", lastRow: "xxxx", rows: 9 },
-    busAc40: { name: "AC (40 seats)", row: "xx_xx", rows: 10 },
-    busNonAc: { name: "Non AC", row: "xx_xx", rows: 10 },
+    busComfort: { name: "Comfort", row: "x_xx", lastRow: "xxxx", rows: 9 },
+    busStandard: { name: "Standard", row: "xx_xx", lastRow: "xxxxx", rows: 12 },
   },
   train: {
-    train1Ac: { name: "1st class AC", row: "xx_xx", ...coach },
-    train1: { name: "1st class Non AC", row: "xx_xx", ...coach },
-    train2Ac: { name: "2nd class AC", row: "xx_xxx", ...coach },
-    train2: { name: "2nd class Non AC", row: "xx_xxx", ...coach },
+    train1: { name: "1st class", row: "x_xx", ...coach },
+    train2: { name: "2nd class", row: "xx_xx", ...coach },
   },
-  launch: {
-    cabinVip: { name: "VIP cabin", mark: "V", sleeps: 2, ...cabins },
-    cabinDoubleAc: { name: "Double cabin AC", mark: "DA", sleeps: 2, ...cabins },
-    cabinDouble: { name: "Double cabin Non AC", mark: "DN", sleeps: 2, ...cabins },
-    cabinSingleAc: { name: "Single cabin AC", mark: "SA", sleeps: 1, ...cabins },
-    cabinSingle: { name: "Single cabin Non AC", mark: "SN", sleeps: 1, ...cabins },
-    chairAc: { name: "Chair AC", mark: "A", ...chairs },
-    chair: { name: "Chair Non AC", mark: "N", ...chairs },
+  ferry: {
+    suite: { name: "Suite", mark: "S", sleeps: 2, ...cabins },
+    cabinSea4: { name: "Sea view cabin for 4", mark: "A", sleeps: 4, ...cabins },
+    cabinSea2: { name: "Sea view cabin for 2", mark: "B", sleeps: 2, ...cabins },
+    cabinInside4: { name: "Inside cabin for 4", mark: "C", sleeps: 4, ...cabins },
+    cabinInside2: { name: "Inside cabin for 2", mark: "D", sleeps: 2, ...cabins },
+    recliner: { name: "Reclining seat", mark: "R", ...row, row: "x_xxx_x" },
   },
   plane: {
-    first: { name: "First class", flight: "international", ...row, row: "x_x", most: 6 },
+    first: { name: "First class", ...row, row: "x_x", most: 6 },
     business: { name: "Business", ...row, row: "xx_xx", most: 15 },
-    economyDomestic: { name: "Economy", flight: "domestic", ...row, row: "xx_xx" },
-    economyInternational: { name: "Economy", flight: "international", ...row, row: "xxx_xxx" },
+    economy: { name: "Economy", ...row, row: "xxx_xxx" },
   },
 };
 
@@ -58,7 +52,6 @@ export const classGuide = () =>
       Object.entries(classes).map(([key, kind]) => ({
         key,
         name: kind.name,
-        flight: kind.flight,
         unit: kind.unit,
         most: kind.most,
         item: kind.item ?? "seat",
@@ -98,7 +91,7 @@ const DRAW = {
         fill(pattern, (i) => `${letter(before + c)}${r * seatsIn(pattern) + i + 1}`),
       ),
     })),
-  launch: ({ row: pattern, mark, section, unit }, units) => {
+  ferry: ({ row: pattern, mark, section, unit }, units) => {
     const across = seatsIn(pattern);
     const last = unit === "cabin" ? units : units * across;
     const rows = Array.from({ length: Math.ceil(last / across) }, (_, r) =>
@@ -132,20 +125,17 @@ export const planOf = ({ transportType, classes = [] }) => {
 
 export const seatNames = ({ sections }) => sections.flatMap(({ rows }) => rows.flat()).filter(Boolean);
 
-/** Checks the classes of a trip and puts them in order. Also sets what follows from them. */
+/** Checks the classes of a trip and puts them in order. Also sets its lowest price. */
 export const withClasses = (ticket) => {
   const { transportType, classes } = ticket;
   const kinds = CLASSES[transportType];
-  const flightType = transportType === "plane" ? (ticket.flightType ?? "domestic") : null;
   if (new Set(classes.map(({ key }) => key)).size !== classes.length) {
     throw new HttpError(400, "Add each class once.");
   }
   if (transportType === "bus" && classes.length !== 1) throw new HttpError(400, "Choose one type of bus.");
   const checked = classes.map(({ key, price, units }) => {
     const kind = Object.hasOwn(kinds, key) && kinds[key];
-    if (!kind || (kind.flight && kind.flight !== flightType)) {
-      throw new HttpError(400, "Choose classes that fit how people travel.");
-    }
+    if (!kind) throw new HttpError(400, "Choose classes that fit how people travel.");
     if (kind.unit && units > kind.most) {
       throw new HttpError(
         400,
@@ -156,7 +146,7 @@ export const withClasses = (ticket) => {
   });
   const order = Object.keys(kinds);
   checked.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
-  return { ...ticket, flightType, classes: checked, price: Math.min(...checked.map(({ price }) => price)) };
+  return { ...ticket, classes: checked, price: Math.min(...checked.map(({ price }) => price)) };
 };
 
 /** True when two versions of a trip have exactly the same seats. */

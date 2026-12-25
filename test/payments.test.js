@@ -43,7 +43,7 @@ describe("paying", () => {
 
   it("rejects made-up payments", async () => {
     const other = await s.addBooking(user, ticket);
-    const meta = { currency: "usd", status: "succeeded", metadata: { bookingId: booking._id.toString() } };
+    const meta = { currency: "eur", status: "succeeded", metadata: { bookingId: booking._id.toString() } };
     const fakes = {
       unknown: "pi_unknown",
       "for another booking": s.stripe.add({

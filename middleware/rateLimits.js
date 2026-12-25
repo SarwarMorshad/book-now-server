@@ -9,7 +9,7 @@ const limit = (options) =>
     ...options,
   });
 
-// Many phones in Bangladesh share one address, so the limits by address are generous.
+// Many phones can share one address, so the limits by address are generous.
 export const byAddress = () => limit({ limit: 1500 });
 export const logins = () => limit({ limit: 300 });
 
