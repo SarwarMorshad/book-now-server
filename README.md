@@ -17,6 +17,8 @@ npm test               # every check, on its own temporary database
 `npm run dev` uses the database named in `.env`. **Do not point it at the live database.**
 The first `dev:local` or `test` run downloads a copy of MongoDB, which takes a minute.
 
+GitHub runs the tests on every pull request (`.github/workflows/checks.yml`). They need no secrets.
+
 ## Settings
 
 | Name | What it is |
