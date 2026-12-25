@@ -66,10 +66,10 @@ const fakeStripe = () => {
   };
 };
 
-const runAsAdmin = async (uri, command) => {
+const runAsAdmin = async (uri, command, name = "admin") => {
   const client = await MongoClient.connect(uri);
   await client
-    .db("admin")
+    .db(name)
     .command(command)
     .finally(() => client.close());
 };
@@ -178,6 +178,9 @@ export const startServer = async () => {
     db: getCollections(),
     /** Real databases look for expired documents once a minute. */
     speedUpDeleting: () => runAsAdmin(mongo.getUri(), { setParameter: 1, ttlMonitorSleepSecs: 1 }),
+    /** Makes one collection turn down every write, like a full database, or take them again. */
+    refuseSaving: (collection, refuse) =>
+      runAsAdmin(mongo.getUri(), { collMod: collection, validator: refuse ? { $expr: false } : {} }, "test"),
     /** Takes the database away while the server keeps running. */
     stopDatabase: () => mongo.stop(),
     stop: async () => {
