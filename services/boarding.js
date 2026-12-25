@@ -3,6 +3,7 @@ import { ObjectId } from "mongodb";
 import { getCollections } from "../config/db.js";
 import { HttpError } from "../utils/httpError.js";
 import { withDetails } from "./bookings.js";
+import { readPassports } from "./passports.js";
 import { leavesAt } from "./tickets.js";
 
 // Half a day each way: a late trip can still board, and yesterday's ticket does not work for today's bus.
@@ -43,7 +44,11 @@ const stateOf = ({ status, boardedAt }, ticket, now = new Date()) => {
 
 export const checkTicket = async (vendor, code) => {
   const [booking] = await withDetails([await findBooking(vendor, code)]);
-  return { booking, state: stateOf(booking, booking.ticket) };
+  const state = stateOf(booking, booking.ticket);
+  // The only place that shows passport numbers: to the vendor, for people who will still travel.
+  const passports = ["ready", "early"].includes(state) ? await readPassports(booking._id) : [];
+  const passengers = booking.passengers?.map((person, i) => ({ ...person, passport: passports[i] }));
+  return { booking: { ...booking, passengers }, state };
 };
 
 const REFUSED = {
