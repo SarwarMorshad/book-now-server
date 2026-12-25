@@ -1,17 +1,17 @@
 import { ObjectId } from "mongodb";
 import { getCollections } from "../config/db.js";
 import { HttpError } from "../utils/httpError.js";
-import { readSession } from "../utils/session.js";
+import { readSession, versionOf } from "../utils/session.js";
 
 /**
  * Puts the person on `req.user`. They are read from the database on every request,
- * so a new role or a block counts at once.
+ * so a new role, a block or logging out counts at once.
  */
 export const authenticate = async (req, res, next) => {
   const token = /^Bearer (\S+)$/.exec(req.get("authorization") ?? "")?.[1];
-  const userId = token && (await readSession(token));
-  const user = userId && (await getCollections().users.findOne({ _id: new ObjectId(userId) }));
-  if (!user) throw new HttpError(401, "Log in again to continue.");
+  const session = token && (await readSession(token));
+  const user = session && (await getCollections().users.findOne({ _id: new ObjectId(session.userId) }));
+  if (!user || versionOf(user) !== session.version) throw new HttpError(401, "Log in again to continue.");
   req.user = user;
   next();
 };

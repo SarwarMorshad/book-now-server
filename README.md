@@ -62,6 +62,7 @@ All addresses start with `/api`. Send `Authorization: Bearer <token>` where a lo
 | --- | --- | --- |
 | `GET /health` | Anyone | 200 when the server can reach its database and save in it, 503 when it can't. For an uptime service |
 | `POST /auth/register-or-login` | Anyone | Swaps a Firebase ID token (`idToken`) for a session of 7 days |
+| `POST /auth/logout` | Logged in | Ends all of this person's sessions. Devices still logged in to Firebase get a new one |
 | `PATCH /auth/update-profile` | Logged in | Name and picture |
 | `GET /tickets`, `/tickets/latest`, `/tickets/advertised`, `/tickets/:id` | Anyone | Trips on sale |
 | `GET /tickets/vendor/my-tickets`, `POST /tickets`, `PATCH` and `DELETE /tickets/:id` | Vendor | Own trips |
@@ -76,7 +77,8 @@ All addresses start with `/api`. Send `Authorization: Bearer <token>` where a lo
 | `POST /payments/create-payment-intent`, `POST /payments/confirm-payment`, `GET /payments/transactions` | Logged in | Pay |
 | `POST /payments/webhook` | Stripe, by its signature | Finished payments |
 | `GET /admin/tickets`, `/admin/users`, `/admin/bookings` | Admin | Lists |
-| `PATCH /admin/tickets/:id/approve`, `/reject`, `/advertise` | Admin | Check trips |
+| `PATCH /admin/tickets/:id/approve`, `/reject` | Admin | Check a trip. `seen` is the `updatedAt` the admin saw; 409 when the trip changed since |
+| `PATCH /admin/tickets/:id/advertise` | Admin | Show a trip on the home page, or take it off |
 | `PATCH /admin/tickets/:id/cancel` | Admin | Cancel any trip, also of a blocked vendor. Everyone who paid gets all of it back |
 | `POST /admin/refunds/send` | Admin | Send refunds again that Stripe did not take |
 | `PATCH /admin/users/:id/role`, `/fraud`, `/remove-fraud` | Admin | People |

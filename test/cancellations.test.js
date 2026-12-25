@@ -273,8 +273,8 @@ describe("a vendor cancelling a trip", () => {
     const change = (method, path, as, body) => s.call(method, path, { as, body });
     assert.equal((await change("PATCH", `/tickets/${ticket._id}`, vendor, { title: "Again" })).status, 409);
     assert.equal((await change("DELETE", `/tickets/${ticket._id}`, vendor)).status, 409);
-    assert.equal((await change("PATCH", `/admin/tickets/${ticket._id}/approve`, admin)).status, 404);
-    assert.equal((await change("PATCH", `/admin/tickets/${ticket._id}/reject`, admin)).status, 404);
+    assert.equal((await change("PATCH", `/admin/tickets/${ticket._id}/approve`, admin, { seen: null })).status, 404);
+    assert.equal((await change("PATCH", `/admin/tickets/${ticket._id}/reject`, admin, { seen: null })).status, 404);
     assert.equal((await s.db.tickets.findOne({ _id: ticket._id })).verificationStatus, "cancelled");
   });
 });
