@@ -54,6 +54,7 @@ Until the secret is set the address answers 503, and Stripe tries again later. A
 | `controllers/` | What each address does |
 | `services/` | Rules used in more than one place: what is on sale, payments |
 | `utils/` | Firebase tokens, sessions, errors |
+| `data/` | The list of cities, see below |
 | `scripts/`, `test/` | Local server and automated tests |
 
 ## API
@@ -63,6 +64,7 @@ All addresses start with `/api`. Send `Authorization: Bearer <token>` where a lo
 | Address | Who | What |
 | --- | --- | --- |
 | `GET /health` | Anyone | 200 when the server can reach its database and save in it, 503 when it can't. For an uptime service |
+| `GET /places` | Anyone | The cities people can travel between, with countries, time zones, stations and airports |
 | `POST /auth/register-or-login` | Anyone | Swaps a Firebase ID token (`idToken`) for a session of 7 days |
 | `POST /auth/logout` | Logged in | Ends all of this person's sessions. Devices still logged in to Firebase get a new one |
 | `PATCH /auth/update-profile` | Logged in | Name and picture |
@@ -84,6 +86,12 @@ All addresses start with `/api`. Send `Authorization: Bearer <token>` where a lo
 | `PATCH /admin/tickets/:id/cancel` | Admin | Cancel any trip, also of a blocked vendor. Everyone who paid gets all of it back |
 | `POST /admin/refunds/send` | Admin | Send refunds again that Stripe did not take |
 | `PATCH /admin/users/:id/role`, `/fraud`, `/remove-fraud` | Admin | People |
+
+## Cities
+
+`data/places.js` is made by `scripts/build-places.js` from three free sources: cities from [GeoNames](https://www.geonames.org) (CC BY 4.0), stations from [Trainline EU](https://github.com/trainline-eu/stations) (ODbL 1.0) and airports from [OurAirports](https://ourairports.com/data/) (public domain). Because of the station data, the list itself is under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/) too.
+
+To add or change a city, change the script and run it again. The steps are at the top of the script.
 
 ## Refunds
 
