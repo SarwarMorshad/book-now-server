@@ -37,6 +37,14 @@ export const connectDB = async ({ uri = uriFromEnv(), name = process.env.DB_NAME
 /** Fails when the database does not answer within 3 seconds. `timeoutMS` waits 30 while it looks for a server. */
 export const pingDB = () => db.command({ ping: 1 }, { signal: AbortSignal.timeout(3000) });
 
+/** Fails when the database refuses to save, as a full one does. Writes over the same small document each time. */
+export const trySaving = () =>
+  getCollections().health.updateOne(
+    { _id: "last-check" },
+    { $set: { at: new Date() } },
+    { upsert: true, timeoutMS: 3000 },
+  );
+
 export const closeDB = () => client.close();
 
 export const getCollections = () => {
@@ -47,6 +55,7 @@ export const getCollections = () => {
     bookings: db.collection("bookings"),
     transactions: db.collection("transactions"),
     passports: db.collection("passports"),
+    health: db.collection("health"),
   };
 };
 
