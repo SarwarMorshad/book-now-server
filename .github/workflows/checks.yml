@@ -1,0 +1,38 @@
+name: Checks
+
+on:
+  pull_request:
+  # Also after a merge: two pull requests that are fine apart can still break each other.
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push replaces the check that is still running for the same branch.
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Server tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      MONGOMS_DOWNLOAD_DIR: ${{ github.workspace }}/.mongodb
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      # The tests start their own temporary database. This keeps its download between runs.
+      - uses: actions/cache@v6
+        with:
+          path: .mongodb
+          key: mongodb-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - run: npm ci
+      - run: npm test
