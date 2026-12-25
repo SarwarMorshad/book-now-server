@@ -5,8 +5,9 @@ import { randomBytes } from "node:crypto";
 import { MongoMemoryReplSet } from "mongodb-memory-server-core";
 import Stripe from "stripe";
 import { createApp } from "../app.js";
-import { connectDB } from "../config/db.js";
+import { connectDB, getCollections } from "../config/db.js";
 import { createTokenVerifier } from "../utils/firebaseToken.js";
+import { demoTrips } from "./demo-trips.js";
 import { addSampleData } from "./sample-data.js";
 
 const PORT = process.env.PORT || 5000;
@@ -18,6 +19,8 @@ if (!stripeKey.startsWith("sk_test_")) throw new Error("Use a Stripe test key (s
 const mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
 await connectDB({ uri: mongo.getUri(), name: "book-now-local" });
 await addSampleData();
+const seller = "vendor@example.test";
+await getCollections().tickets.insertMany(demoTrips({ "Blauwald Lines": seller, "Lindenweg Travel": seller }));
 
 createApp({ verifyIdToken: createTokenVerifier(), stripe: new Stripe(stripeKey) }).listen(PORT, () =>
   console.log(`Book Now API on port ${PORT}, with a temporary test database`),
