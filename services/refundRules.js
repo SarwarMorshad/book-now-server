@@ -20,5 +20,5 @@ export const refundNow = (ticket, { totalPrice }, now = new Date()) => {
   return { percent, amount: Math.round(totalPrice * percent) / 100 };
 };
 
-/** "$12", or "$10.80". */
-export const dollars = (amount) => `$${Number.isInteger(amount) ? amount : amount.toFixed(2)}`;
+/** "€12", or "€10.80". */
+export const euros = (amount) => `€${Number.isInteger(amount) ? amount : amount.toFixed(2)}`;

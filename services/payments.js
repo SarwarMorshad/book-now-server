@@ -3,7 +3,7 @@ import { HttpError } from "../utils/httpError.js";
 import { keepForTrip } from "./passports.js";
 import { seatUseOf } from "./seats.js";
 
-const CURRENCY = "usd";
+const CURRENCY = "eur";
 const centsFor = (booking) => Math.round(booking.totalPrice * 100);
 
 /** The payment from Stripe, or null when Stripe does not know it. */
