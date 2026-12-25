@@ -101,6 +101,38 @@ describe("the session after login", () => {
   });
 });
 
+describe("logging out", () => {
+  const works = async (token) => (await s.call("GET", "/bookings/my-bookings", { token })).status === 200;
+
+  it("ends every session of that person, and nobody else's", async () => {
+    const mine = { email: "leaver@example.com", sub: "leaver" };
+    const [first, second] = [await logIn(await s.idToken(mine)), await logIn(await s.idToken(mine))];
+    const other = await logIn(await s.idToken({ email: "stayer@example.com", sub: "stayer" }));
+    assert.equal((await s.call("POST", "/auth/logout", { token: second.body.token })).status, 200);
+    assert.deepEqual(
+      [await works(first.body.token), await works(second.body.token), await works(other.body.token)],
+      [false, false, true],
+    );
+    // An ended session can't log anyone out, and a new login works at once.
+    const next = await logIn(await s.idToken(mine));
+    assert.equal((await s.call("POST", "/auth/logout", { token: first.body.token })).status, 401);
+    assert.equal(await works(next.body.token), true);
+  });
+
+  it("also ends sessions from before they had a number, which work until then", async () => {
+    const user = await s.addUser();
+    const token = await new SignJWT()
+      .setProtectedHeader({ alg: "HS256" })
+      .setSubject(user._id.toString())
+      .setIssuer("book-now-server")
+      .setExpirationTime("1h")
+      .sign(new TextEncoder().encode(process.env.JWT_SECRET));
+    assert.equal(await works(token), true);
+    assert.equal((await s.call("POST", "/auth/logout", { token })).status, 200);
+    assert.equal(await works(token), false);
+  });
+});
+
 describe("the profile", () => {
   it("changes only the name and picture", async () => {
     const user = await s.addUser();

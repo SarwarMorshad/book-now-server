@@ -47,7 +47,16 @@ export const logIn = (verifyIdToken) => async (req, res) => {
     await getCollections().users.updateOne({ _id: known._id }, { $set: { firebaseUid: person.uid } });
   }
   const user = known ?? (await register(person));
-  res.status(known ? 200 : 201).json({ success: true, token: await createSession(user._id), user: view(user) });
+  res.status(known ? 200 : 201).json({ success: true, token: await createSession(user), user: view(user) });
+};
+
+/**
+ * Ends every session this person has, so a copied one stops working too. Their other devices are still
+ * logged in to Firebase and get a new session by themselves.
+ */
+export const logOut = async (req, res) => {
+  await getCollections().users.updateOne({ _id: req.user._id }, { $inc: { sessionVersion: 1 } });
+  res.json({ success: true, message: "Logged out" });
 };
 
 export const updateProfile = async (req, res) => {

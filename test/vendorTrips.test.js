@@ -84,3 +84,38 @@ describe("a trip people have booked", () => {
     }
   });
 });
+
+describe("a trip an admin checks", () => {
+  const judge = async (verdict, body, ticket = trip) =>
+    s.call("PATCH", `/admin/tickets/${ticket._id}/${verdict}`, { as: await s.addUser({ role: "admin" }), body });
+  const statusOf = async ({ _id }) => (await s.db.tickets.findOne({ _id })).verificationStatus;
+  const seenBy = async ({ _id }) => ({ seen: (await s.db.tickets.findOne({ _id })).updatedAt.toJSON() });
+  const waiting = (fields) =>
+    s.addTicket(vendor, { verificationStatus: "pending", updatedAt: new Date(Date.now() - 1000), ...fields });
+
+  for (const [verdict, result] of [
+    ["approve", "approved"],
+    ["reject", "rejected"],
+  ]) {
+    it(`can't be ${result} when the vendor changed it meanwhile`, async () => {
+      const ticket = await waiting();
+      const before = await seenBy(ticket);
+      assert.equal((await change({ departureTime: "23:00" }, ticket)).status, 200);
+      const late = await judge(verdict, before, ticket);
+      assert.equal(late.status, 409);
+      assert.match(late.body.message, /Check it again/);
+      assert.equal(await statusOf(ticket), "pending");
+      assert.equal((await judge(verdict, await seenBy(ticket), ticket)).status, 200);
+      assert.equal(await statusOf(ticket), result);
+    });
+  }
+
+  it("needs to say which version was seen, but old trips without a time still work", async () => {
+    const old = await waiting({ updatedAt: undefined });
+    for (const body of [undefined, {}, { seen: "yesterday" }, { seen: { $ne: null } }]) {
+      assert.equal((await judge("approve", body, old)).status, 400, JSON.stringify(body));
+    }
+    assert.equal((await judge("approve", { seen: null }, await waiting())).status, 409);
+    assert.equal((await judge("approve", { seen: null }, old)).status, 200);
+  });
+});
