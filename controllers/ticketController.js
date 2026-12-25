@@ -1,5 +1,6 @@
 import { getCollections, inTransaction } from "../config/db.js";
 import { classGuide, planOf, sameSeats, withClasses } from "../services/classes.js";
+import { withPlaces } from "../services/places.js";
 import { cancelTrip } from "../services/refunds.js";
 import { seatUseOf, withSeats } from "../services/seats.js";
 import { PUBLIC_FIELDS, onSale, sameJourney } from "../services/tickets.js";
@@ -70,7 +71,7 @@ export const getVendorTickets = async (req, res) => {
 export const addTicket = async (req, res) => {
   const now = new Date();
   const ticket = {
-    ...withClasses(req.body),
+    ...withPlaces(withClasses(req.body)),
     vendorName: req.user.name,
     vendorEmail: req.user.email,
     verificationStatus: "pending",
@@ -90,7 +91,7 @@ export const updateTicket = async (req, res) => {
     const stillOn = { _id, verificationStatus: { $ne: "cancelled" } };
     const before = await tickets.findOneAndUpdate(stillOn, { $inc: { requestCount: 1 } }, { session });
     if (!before) throw new HttpError(404, "We can't find this ticket.");
-    const after = withClasses({ ...before, ...req.body });
+    const after = withPlaces(withClasses({ ...before, ...req.body }));
     const moved = !sameJourney(before, after);
     if ((moved || !sameSeats(before, after)) && (await seatUseOf(_id, session)).bookings) {
       throw new HttpError(
@@ -102,8 +103,9 @@ export const updateTicket = async (req, res) => {
     }
     // An admin approved the old journey, not this one.
     const recheck = moved && before.verificationStatus === "approved";
-    const { flightType, classes, price } = after;
-    const changes = { ...req.body, flightType, classes, price, updatedAt: new Date() };
+    const { classes, price, fromCountry, toCountry, fromZone, toZone, needsPassport } = after;
+    const worked = { classes, price, fromCountry, toCountry, fromZone, toZone, needsPassport };
+    const changes = { ...req.body, ...worked, updatedAt: new Date() };
     if (recheck) Object.assign(changes, { verificationStatus: "pending", isAdvertised: false });
     return {
       ticket: await tickets.findOneAndUpdate({ _id }, { $set: changes }, { returnDocument: "after", session }),

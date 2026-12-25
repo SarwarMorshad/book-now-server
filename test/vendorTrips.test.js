@@ -21,7 +21,7 @@ const ask = (selectedSeats, { ticket = trip, classKey = ticket.classes[0].key } 
       classKey,
       selectedSeats,
       passengers: selectedSeats.map((seat) => ({ name: `Rider ${seat}` })),
-      phone: "01711000000",
+      phone: "+49 151 23456789",
     },
   });
 const change = (body, ticket = trip) => s.call("PATCH", `/tickets/${ticket._id}`, { as: vendor, body });
@@ -31,13 +31,13 @@ describe("a trip people have booked", () => {
   const remove = (ticket = trip) => s.call("DELETE", `/tickets/${ticket._id}`, { as: vendor });
   const saved = () => s.db.tickets.findOne({ _id: trip._id });
   const MOVES = [
-    { fromLocation: "Khulna" },
-    { toLocation: "Khulna" },
+    { fromLocation: "Munich" },
+    { toLocation: "Munich" },
     { departureDate: "2030-01-02" },
     { departureTime: "10:30" },
     { durationMinutes: 300 },
     { boardingPoints: [{ place: "Gate 1", time: "09:00" }] },
-    { transportType: "bus", classes: [{ key: "busNonAc", price: 9 }] },
+    { transportType: "bus", classes: [{ key: "busStandard", price: 9 }] },
   ];
 
   it("can't be deleted while seats are held or paid", async () => {
@@ -66,7 +66,7 @@ describe("a trip people have booked", () => {
   it("keeps its journey, but the rest can change", async () => {
     await ask(["A1"]);
     for (const body of MOVES) assert.equal((await change(body)).status, 409, JSON.stringify(body));
-    const same = { fromLocation: "Dhaka", departureDate: "2030-01-01", departureTime: "09:30", boardingPoints: [] };
+    const same = { fromLocation: "Berlin", departureDate: "2030-01-01", departureTime: "09:30", boardingPoints: [] };
     assert.equal((await change({ ...same, title: "New name", isClosed: true, serviceNumber: "7" })).status, 200);
     const now = await saved();
     assert.deepEqual([now.title, now.departureTime, now.verificationStatus], ["New name", "09:30", "approved"]);

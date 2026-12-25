@@ -75,6 +75,13 @@ const runAsAdmin = async (uri, command, name = "admin") => {
 };
 
 /** A real server with its own empty database in memory. Nothing here can reach the real one. */
+/** The departure fields of a trip from Berlin that leaves this many hours from now. */
+export const leavingIn = (hours) => {
+  const moment = new Date(Date.now() + hours * 3600000);
+  const [day, time] = moment.toLocaleString("sv-SE", { timeZone: "Europe/Berlin" }).split(" ");
+  return { departureDate: new Date(day), departureTime: time.slice(0, 5) };
+};
+
 export const startServer = async () => {
   process.env.JWT_SECRET = "only-for-tests-only-for-tests-only-for-tests";
   process.env.PASSPORT_KEY = "only-for-test-passports-only-for-test-passports";
@@ -130,8 +137,13 @@ export const startServer = async () => {
   const addTicket = async (vendor, fields = {}) => {
     const ticket = {
       title: "Night coach",
-      fromLocation: "Dhaka",
-      toLocation: "Sylhet",
+      fromLocation: "Berlin",
+      toLocation: "Hamburg",
+      fromCountry: "Germany",
+      toCountry: "Germany",
+      fromZone: "Europe/Berlin",
+      toZone: "Europe/Berlin",
+      needsPassport: false,
       transportType: "train",
       classes: [{ key: "train2", price: 12.5, units: 1 }],
       price: 12.5,
@@ -157,7 +169,7 @@ export const startServer = async () => {
       totalPrice: ticket.price * 2,
       selectedSeats: [],
       passengers: [],
-      phone: "01711000000",
+      phone: "+49 151 23456789",
       status: "held",
       holdUntil: new Date(Date.now() + 15 * 60000),
       createdAt: new Date(),

@@ -25,7 +25,7 @@ GitHub runs the tests on every pull request (`.github/workflows/checks.yml`). Th
 | --- | --- |
 | `DB_USER`, `DB_PASSWORD`, `DB_CLUSTER`, `DB_NAME` | MongoDB Atlas |
 | `JWT_SECRET` | Signs sessions. At least 32 characters. Changing it logs everyone out |
-| `PASSPORT_KEY` | Locks passport numbers. At least 32 characters, not the same as `JWT_SECRET`. Without it nobody can book flights abroad. Changing it makes the saved numbers unreadable |
+| `PASSPORT_KEY` | Locks passport numbers. At least 32 characters, not the same as `JWT_SECRET`. Without it nobody can book flights that need them. Changing it makes the saved numbers unreadable |
 | `STRIPE_SECRET_KEY` | Stripe secret key |
 | `STRIPE_WEBHOOK_SECRET` | Proves that a payment message came from Stripe. See below |
 | `CLIENT_URL` | Optional. One more website address that may use this server |
@@ -108,7 +108,7 @@ an admin sends it again.
 
 ## Passport numbers
 
-`services/passports.js`. Only flights abroad ask for them. They are kept apart from the booking, in `passports`,
+`services/passports.js`. Only flights through passport control ask for them, such as Berlin to London. The server works that out from the two countries (`services/places.js`). They are kept apart from the booking, in `passports`,
 encrypted with `PASSPORT_KEY` (AES-256-GCM). The only answer that holds them is `POST /bookings/check`, for the vendor
 who sells the trip, while people can still travel on the ticket.
 

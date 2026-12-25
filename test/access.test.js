@@ -15,10 +15,10 @@ after(() => s.stop());
 
 const NEW_TICKET = {
   title: "Morning bus",
-  fromLocation: "Dhaka",
-  toLocation: "Khulna",
+  fromLocation: "Berlin",
+  toLocation: "Munich",
   transportType: "bus",
-  classes: [{ key: "busNonAc", price: 10 }],
+  classes: [{ key: "busStandard", price: 10 }],
   departureDate: "2030-05-01",
   departureTime: "08:00",
   durationMinutes: 360,
@@ -45,7 +45,7 @@ describe("bookings", () => {
     const [only, ...rest] = await list(vendor);
     assert.deepEqual(
       [only._id, only.passengers[0].name, only.phone, rest.length],
-      [paid._id.toString(), "Rafi", "01711000000", 0],
+      [paid._id.toString(), "Rafi", "+49 151 23456789", 0],
     );
     assert.equal((await s.call("GET", "/bookings/vendor", { as: user })).status, 403);
   });
@@ -59,7 +59,7 @@ describe("bookings", () => {
         classKey: "train2",
         selectedSeats: ["A1", "A2", "A3"],
         passengers: [{ name: "A" }, { name: "B" }, { name: "C" }],
-        phone: "01711000000",
+        phone: "+49 151 23456789",
         totalPrice: 1,
         status: "paid",
       },
@@ -79,7 +79,7 @@ describe("bookings", () => {
           classKey: "train2",
           selectedSeats,
           passengers: Array.isArray(selectedSeats) ? selectedSeats.map(() => ({ name: "Rafi" })) : [],
-          phone: "01711000000",
+          phone: "+49 151 23456789",
           ...body,
         },
       });
@@ -151,19 +151,22 @@ describe("tickets", () => {
     );
     for (const bad of [
       { classes: [] },
-      { classes: [{ key: "busNonAc", price: -1 }] },
-      { classes: [{ key: "busNonAc", price: "x" }] },
+      { classes: [{ key: "busStandard", price: -1 }] },
+      { classes: [{ key: "busStandard", price: "x" }] },
       {
         classes: [
-          { key: "busNonAc", price: 10 },
-          { key: "busAc40", price: 20 },
+          { key: "busStandard", price: 10 },
+          { key: "busComfort", price: 20 },
         ],
       },
       { classes: [{ key: "train2", price: 10 }] },
       { classes: [{ key: "constructor", price: 10 }] },
       { transportType: "train", classes: [{ key: "train2", price: 10, units: 7 }] },
       { transportType: "train", classes: [{ key: "train2", price: 10, units: 0 }] },
-      { transportType: "plane", classes: [{ key: "first", price: 10, units: 2 }] },
+      { transportType: "plane" },
+      { fromLocation: "Dhaka" },
+      { toLocation: "Berlin" },
+      { toLocation: "munich" },
       { transportType: "rocket" },
       { departureTime: "25:00" },
       { departureDate: "soon" },
@@ -245,7 +248,7 @@ describe("admin", () => {
             classKey: "train2",
             selectedSeats: ["A1"],
             passengers: [{ name: "A" }],
-            phone: "01711000000",
+            phone: "+49 151 23456789",
           },
         })
       ).status,

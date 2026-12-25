@@ -1,4 +1,5 @@
 import { getCollections } from "../config/db.js";
+import { withPlaces } from "../services/places.js";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -16,15 +17,15 @@ const detailsOf = (mode, from, time) => {
 const DETAILS = {
   bus: (from, time) => [
     360,
-    "Coach 12",
+    "Bus 12",
     [
-      { place: `${from}, main counter`, time },
-      { place: `${from}, second counter`, time: later(time, 30) },
+      { place: `${from} ZOB, bay 4`, time },
+      { place: `${from} airport, bus stop`, time: later(time, 30) },
     ],
   ],
-  train: (from, time) => [420, "Train 701", [{ place: `${from} railway station`, time }]],
-  launch: (from, time) => [600, "MV Sample 1", [{ place: `${from} launch terminal`, time }]],
-  plane: (from, time) => [65, "BN 101", [{ place: `${from} airport, terminal 1`, time: later(time, -60) }]],
+  train: (from, time) => [420, "Train 701", [{ place: `${from} Hbf, platform 3`, time }]],
+  ferry: (from, time) => [1200, "MS Sample", [{ place: `${from} ferry port`, time: later(time, -90) }]],
+  plane: (from, time) => [125, "BN 101", [{ place: `${from} airport, terminal 1`, time: later(time, -60) }]],
 };
 
 /** Adds made-up people and trips. Only for a new, empty test database. */
@@ -41,99 +42,88 @@ export const addSampleData = async () => {
     isFraud: false,
     ...stamps,
   });
-  const trip = ([
-    fromLocation,
-    toLocation,
-    transportType,
-    days,
-    departureTime,
-    classes,
-    verificationStatus,
-    flightType = null,
-  ]) => ({
-    title: `${fromLocation} ${transportType} service`,
-    fromLocation,
-    toLocation,
-    transportType,
-    classes,
-    flightType,
-    price: Math.min(...classes.map(({ price }) => price)),
-    isClosed: false,
-    departureDate: new Date(today + days * DAY),
-    departureTime,
-    ...detailsOf(transportType, fromLocation, departureTime),
-    perks: ["Free WiFi"],
-    imageUrl: "",
-    vendorName: "Green Line",
-    vendorEmail: "vendor@example.test",
-    verificationStatus,
-    isAdvertised: verificationStatus === "approved",
-    ...stamps,
-  });
+  const trip = ([fromLocation, toLocation, transportType, days, departureTime, classes, verificationStatus]) =>
+    withPlaces({
+      title: `${fromLocation} ${transportType} service`,
+      fromLocation,
+      toLocation,
+      transportType,
+      classes,
+      price: Math.min(...classes.map(({ price }) => price)),
+      isClosed: false,
+      departureDate: new Date(today + days * DAY),
+      departureTime,
+      ...detailsOf(transportType, fromLocation, departureTime),
+      perks: ["Free WiFi"],
+      imageUrl: "",
+      vendorName: "Blauwald Lines",
+      vendorEmail: "vendor@example.test",
+      verificationStatus,
+      isAdvertised: verificationStatus === "approved",
+      ...stamps,
+    });
 
   const { users, tickets } = getCollections();
   await users.insertMany([
-    person("user", "Nusrat Jahan"),
-    person("vendor", "Green Line"),
+    person("user", "Lena Vogt"),
+    person("vendor", "Blauwald Lines"),
     person("admin", "Site Admin"),
   ]);
   await tickets.insertMany(
     [
-      ["Dhaka", "Chattogram", "bus", 7, "07:30", [["busNonAc", 18]], "approved"],
-      ["Dhaka", "Rajshahi", "bus", 7, "09:00", [["busAc28", 32]], "approved"],
+      ["Berlin", "Hamburg", "bus", 7, "07:30", [["busStandard", 18]], "approved"],
+      ["Berlin", "Munich", "bus", 7, "09:00", [["busComfort", 32]], "approved"],
       [
-        "Dhaka",
-        "Barishal",
-        "launch",
+        "Kiel",
+        "Oslo",
+        "ferry",
         8,
-        "20:45",
+        "14:00",
         [
-          ["cabinDoubleAc", 45, 12],
-          ["cabinSingle", 20, 18],
-          ["chairAc", 12.5, 20],
+          ["cabinSea2", 145, 12],
+          ["cabinInside2", 95, 18],
+          ["recliner", 32.5, 20],
         ],
         "approved",
       ],
       [
-        "Dhaka",
-        "Cox's Bazar",
+        "Berlin",
+        "Rome",
         "plane",
         9,
         "11:10",
         [
-          ["business", 140, 2],
-          ["economyDomestic", 75, 16],
+          ["business", 240, 2],
+          ["economy", 75, 16],
         ],
         "approved",
-        "domestic",
       ],
       [
-        "Dhaka",
-        "Dubai",
+        "Berlin",
+        "London",
         "plane",
         9,
         "21:30",
         [
-          ["first", 1400, 2],
-          ["business", 900, 4],
-          ["economyInternational", 420, 25],
+          ["first", 640, 2],
+          ["business", 310, 4],
+          ["economy", 82, 25],
         ],
         "approved",
-        "international",
       ],
       [
-        "Sylhet",
-        "Dhaka",
+        "Cologne",
+        "Berlin",
         "train",
         10,
         "06:15",
         [
-          ["train1Ac", 22, 1],
-          ["train2", 9, 3],
+          ["train1", 62, 1],
+          ["train2", 29, 3],
         ],
         "approved",
       ],
-      ["Dhaka", "Jashore", "bus", 12, "08:00", [["busAc40", 16]], "pending"],
+      ["Berlin", "Prague", "bus", 12, "08:00", [["busComfort", 26]], "pending"],
     ]
       .map(([from, to, mode, days, time, classes, ...rest]) => [
         from,

@@ -3,7 +3,7 @@ import { board, checkTicket } from "../services/boarding.js";
 import { HOLD_MINUTES, holdEnds, withDetails } from "../services/bookings.js";
 import { savePassports } from "../services/passports.js";
 import { findIntent, paysFor, recordPayment } from "../services/payments.js";
-import { dollars } from "../services/refundRules.js";
+import { euros } from "../services/refundRules.js";
 import { cancelTicket } from "../services/refunds.js";
 import { checkChoice, seatUseOf } from "../services/seats.js";
 import { hasLeft, onSale } from "../services/tickets.js";
@@ -11,9 +11,9 @@ import { HttpError } from "../utils/httpError.js";
 
 const NEWEST = { createdAt: -1 };
 
-/** Passport numbers are needed on flights abroad, and not kept for any other trip. */
+/** Passport numbers are needed on flights through passport control, and not kept for any other trip. */
 const passportsFor = (ticket, passengers) => {
-  if (ticket.flightType !== "international") return null;
+  if (!ticket.needsPassport) return null;
   if (passengers.some(({ passport }) => !passport)) {
     throw new HttpError(400, "Enter the passport number of each passenger.");
   }
@@ -125,9 +125,9 @@ export const cancelPaidTicket = (stripe) => async (req, res) => {
   if (!booking) throw new HttpError(404, "We can't find this booking.");
   const { amount, isWaiting } = await cancelTicket(stripe, booking, req.body.refund);
   const message = isWaiting
-    ? `Ticket cancelled. We could not send your ${dollars(amount)} yet, but it is on our list.`
+    ? `Ticket cancelled. We could not send your ${euros(amount)} yet, but it is on our list.`
     : amount
-      ? `Ticket cancelled. ${dollars(amount)} is on its way to your card.`
+      ? `Ticket cancelled. ${euros(amount)} is on its way to your card.`
       : "Ticket cancelled";
   res.json({ success: true, message });
 };
