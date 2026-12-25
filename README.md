@@ -60,7 +60,7 @@ All addresses start with `/api`. Send `Authorization: Bearer <token>` where a lo
 
 | Address | Who | What |
 | --- | --- | --- |
-| `GET /health` | Anyone | 200 when the server can reach its database, 503 when it can't. For an uptime service |
+| `GET /health` | Anyone | 200 when the server can reach its database and save in it, 503 when it can't. For an uptime service |
 | `POST /auth/register-or-login` | Anyone | Swaps a Firebase ID token (`idToken`) for a session of 7 days |
 | `PATCH /auth/update-profile` | Logged in | Name and picture |
 | `GET /tickets`, `/tickets/latest`, `/tickets/advertised`, `/tickets/:id` | Anyone | Trips on sale |
