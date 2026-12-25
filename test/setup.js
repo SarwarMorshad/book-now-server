@@ -93,7 +93,7 @@ export const startServer = async () => {
   const address = `http://127.0.0.1:${server.address().port}/api`;
 
   const call = async (method, path, { as, token, body, headers } = {}) => {
-    const auth = token ?? (as && (await createSession(as._id)));
+    const auth = token ?? (as && (await createSession(as)));
     const response = await fetch(address + path, {
       method,
       headers: { "content-type": "application/json", ...(auth && { authorization: `Bearer ${auth}` }), ...headers },

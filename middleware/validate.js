@@ -23,6 +23,14 @@ export const profile = z.object({ name: text("name", 80), photoURL: picture.defa
 
 export const role = z.object({ role: z.enum(["user", "vendor", "admin"], "Choose a role.") });
 
+/** When the admin's copy of a trip was last changed. Null for old trips that never had a time. */
+export const ticketSeen = z.object({
+  seen: z.iso
+    .datetime("Load the page again, then check the trip.")
+    .transform((value) => new Date(value))
+    .nullable(),
+});
+
 const passenger = z.object({
   name: text("name of each passenger", 80),
   passport: z

@@ -6,6 +6,7 @@ import { HttpError } from "../utils/httpError.js";
 
 const NEWEST = { createdAt: -1 };
 const MAX_ON_HOME = 6;
+const GONE = "This trip was cancelled or deleted.";
 
 const changeTicket = async (_id, changes) => {
   const { matchedCount } = await getCollections().tickets.updateOne(
@@ -13,7 +14,22 @@ const changeTicket = async (_id, changes) => {
     { _id, verificationStatus: { $ne: "cancelled" } },
     { $set: { ...changes, updatedAt: new Date() } },
   );
-  if (!matchedCount) throw new HttpError(404, "This trip was cancelled or deleted.");
+  if (!matchedCount) throw new HttpError(404, GONE);
+};
+
+/** Approves or rejects the trip exactly as the admin saw it, not one the vendor changed meanwhile. */
+const judgeTicket = async ({ ids, body }, changes) => {
+  const _id = ids.ticketId;
+  const { tickets } = getCollections();
+  const { matchedCount } = await tickets.updateOne(
+    { _id, updatedAt: body.seen, verificationStatus: { $ne: "cancelled" } },
+    { $set: { ...changes, updatedAt: new Date() } },
+  );
+  if (matchedCount) return;
+  if (await tickets.findOne({ _id, verificationStatus: { $ne: "cancelled" } })) {
+    throw new HttpError(409, "This trip was changed after you loaded it. Check it again, then decide.");
+  }
+  throw new HttpError(404, GONE);
 };
 
 export const getAllTickets = async (req, res) => {
@@ -22,12 +38,12 @@ export const getAllTickets = async (req, res) => {
 };
 
 export const approveTicket = async (req, res) => {
-  await changeTicket(req.ids.ticketId, { verificationStatus: "approved" });
+  await judgeTicket(req, { verificationStatus: "approved" });
   res.json({ success: true, message: "Ticket approved" });
 };
 
 export const rejectTicket = async (req, res) => {
-  await changeTicket(req.ids.ticketId, { verificationStatus: "rejected", isAdvertised: false });
+  await judgeTicket(req, { verificationStatus: "rejected", isAdvertised: false });
   res.json({ success: true, message: "Ticket rejected" });
 };
 
@@ -57,7 +73,7 @@ export const toggleAdvertisement = async (req, res) => {
 
 export const getAllUsers = async (req, res) => {
   const users = await getCollections()
-    .users.find({}, { projection: { firebaseUid: 0 } })
+    .users.find({}, { projection: { firebaseUid: 0, sessionVersion: 0 } })
     .sort(NEWEST)
     .toArray();
   res.json({ success: true, users });
