@@ -63,6 +63,14 @@ export const movePassports = async (changeId, _id, ticket, session) => {
   await keepForTrip(_id, ticket, session);
 };
 
+/** Forgets the numbers of the passengers who were cancelled. `stays` says who is left, by their place in the list. */
+export const keepPassports = async (_id, stays, session) => {
+  const numbers = await readPassports(_id, session);
+  if (!numbers.length) return;
+  const locked = lock(numbers.filter(stays), _id);
+  await getCollections().passports.updateOne({ _id }, { $set: { locked } }, { session });
+};
+
 /** The booking moved to another trip, so its numbers are needed until that one is over. */
 export const followTrip = async (bookingId, ticket, session) => {
   await getCollections().passports.updateOne({ _id: bookingId }, { $set: { ticketId: ticket._id } }, { session });
@@ -73,8 +81,8 @@ export const followTrip = async (bookingId, ticket, session) => {
 export const deletePassports = (filter, session) => getCollections().passports.deleteMany(filter, { session });
 
 /** The numbers in the order of the passengers, or none. Broken ones must not stop anyone from boarding. */
-export const readPassports = async (bookingId) => {
-  const saved = await getCollections().passports.findOne({ _id: bookingId });
+export const readPassports = async (bookingId, session) => {
+  const saved = await getCollections().passports.findOne({ _id: bookingId }, { session });
   if (!saved) return [];
   try {
     return unlock(saved.locked, bookingId);
