@@ -77,7 +77,7 @@ All addresses start with `/api`. Send `Authorization: Bearer <token>` where a lo
 | `POST /bookings`, `GET /bookings/my-bookings` | Logged in | Hold seats for 15 minutes, own bookings |
 | `GET /bookings/:id` | Its traveller, its vendor, admin | One booking |
 | `PATCH /bookings/:id/cancel` | Its traveller | Let held seats go |
-| `PATCH /bookings/:id/cancel-ticket` | Its traveller | Cancel a paid ticket, with the refund the rules allow |
+| `PATCH /bookings/:id/cancel-ticket` | Its traveller | Cancel a paid ticket, or only some of its `seats`, with the refund the rules allow |
 | `PATCH /bookings/:id/phone` | Its traveller | Correct the phone number, for free |
 | `GET /bookings/:id/other-trips` | Its traveller | Trips of the same company on the same route that the booking can move to |
 | `POST`, `DELETE /bookings/:id/change` | Its traveller | Change a paid booking, or drop a change that waits for payment |
@@ -109,6 +109,10 @@ Change both together.**
 A ticket is cancelled first and the refund follows. One that Stripe does not take stays `waiting` on the booking until
 an admin sends it again.
 
+Some seats of a ticket can be cancelled too (`services/cancelSeats.js`), by the same rules for each seat. The others keep
+their seats and get a new QR code. It is kept in `booking.changes` with the `cancelled` seats, and the part that is not
+given back is added to `booking.keptFees`.
+
 ## Changing a booking
 
 `services/changes.js`, with the rules in `services/changeRules.js`. Until 24 hours before the trip leaves, a traveller can
@@ -128,7 +132,7 @@ encrypted with `PASSPORT_KEY` (AES-256-GCM). The only answer that holds them is 
 who sells the trip, while people can still travel on the ticket.
 
 MongoDB deletes them by itself (an index on `deleteAt`): 7 days after the trip leaves, or 3 days after booking when
-nobody pays. Cancelling a paid ticket or a whole trip deletes them at once.
+nobody pays. Cancelling a passenger, a paid ticket or a whole trip deletes theirs at once.
 
 ## Security rules
 

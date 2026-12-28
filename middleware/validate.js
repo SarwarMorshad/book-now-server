@@ -103,7 +103,11 @@ export const bookingChange = z.object({
   boardingPoint: boardingPoint.optional(),
 });
 
-export const ticketReturn = z.object({ refund: z.number("Check the refund and try again.").min(0) });
+/** `seats` are the ones to cancel. Without them it is the whole ticket. */
+export const ticketReturn = z.object({
+  refund: z.number("Check the refund and try again.").min(0),
+  seats: seats.optional(),
+});
 
 export const ticketCheck = z.object({ code: text("booking number") });
 
