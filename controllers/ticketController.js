@@ -4,6 +4,8 @@ import { withPlaces } from "../services/places.js";
 import { cancelTrip } from "../services/refunds.js";
 import { seatUseOf, withSeats } from "../services/seats.js";
 import { PUBLIC_FIELDS, onSale, sameJourney } from "../services/tickets.js";
+import { homeTrips, searchTrips, timetable } from "../services/tripSearch.js";
+import { timetableSearch, tripSearch } from "../middleware/validate.js";
 import { HttpError } from "../utils/httpError.js";
 
 const NEWEST = { createdAt: -1 };
@@ -21,6 +23,18 @@ const listOnSale = async ({ filter = {}, sort = NEWEST, limit = 0 } = {}) =>
 /** Matches what was typed as plain text, so it cannot be a search pattern of its own. */
 const contains = (value) => ({ $regex: value.slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" });
 
+/** One page of trips for a search. */
+export const search = async (req, res) => {
+  res.json({ success: true, ...(await searchTrips(tripSearch.parse(req.query))) });
+};
+
+export const getHomeTrips = async (req, res) => res.json({ success: true, ...(await homeTrips()) });
+
+export const getTimetable = async (req, res) => {
+  res.json({ success: true, ...(await timetable(timetableSearch.parse(req.query))) });
+};
+
+/** Every trip at once. Only for websites from before `search`; remove once the new one is live. */
 export const getAllTickets = async (req, res) => {
   const { from, to, transportType, sort } = req.query;
   const filter = {};
