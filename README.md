@@ -112,8 +112,8 @@ an admin sends it again.
 ## Changing a booking
 
 `services/changes.js`, with the rules in `services/changeRules.js`. Until 24 hours before the trip leaves, a traveller can
-change the date, class, seats, boarding point, names and passport numbers. Each change costs €3, plus or minus the price
-difference. New seats are held for 15 minutes and the old ones are kept until the change is paid. When nothing is due, it
+change the date, class, seats, boarding point, names and passport numbers. Each kind of change costs €3, plus or minus the
+price difference. New seats or another boarding place that a new date or class forces on someone are free. New seats are held for 15 minutes and the old ones are kept until the change is paid. When nothing is due, it
 happens at once and the rest goes back to the card. `services/ledger.js` works out which payment each refund comes from.
 **The website works out the same amounts in its `src/utils/changes.js`. Change both together.**
 

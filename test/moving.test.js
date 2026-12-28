@@ -184,7 +184,7 @@ describe("moving to another trip", () => {
       await s.addTicket(vendor, { ...leavingIn(80), ...priced(18.6) }),
       await s.addTicket(vendor, { ...leavingIn(81), ...priced(17.1) }),
     ];
-    const reply = await start({ ticketId: cents._id, difference: -2.8 });
+    const reply = await start({ ticketId: cents._id, difference: -2.8, fee: 2.8 });
     assert.deepEqual([reply.status, reply.body.booking.change], [201, undefined]);
     assert.equal((await start({ ticketId: even._id, difference: -3 })).status, 201);
     const saved = await now();
@@ -214,6 +214,28 @@ describe("moving to another trip", () => {
     assert.deepEqual(await taken(dearer), ["B1", "B2", "B3"]);
   });
 
+  it("costs a fee for other seats only when they could keep their own", async () => {
+    const wanted = { ticketId: dearer._id, difference: 10 };
+    assert.equal((await start({ ...wanted, selectedSeats: ["B1", "B3"] })).status, 409);
+    const chosen = await start({ ...wanted, fee: 6, selectedSeats: ["B1", "B3"] });
+    assert.deepEqual([chosen.status, chosen.body.booking.change.feeFor], [201, ["date", "seats"]]);
+    await buy(other, dearer, ["B2"]);
+    const forced = await start({ ...wanted, selectedSeats: ["B1", "B4"] });
+    assert.deepEqual([forced.status, forced.body.booking.change.feeFor], [201, ["date"]]);
+    assert.equal((await start({ ...wanted, selectedSeats: ["B4", "B5"] })).status, 409);
+    assert.equal((await start({ ...wanted, fee: 6, selectedSeats: ["B4", "B5"] })).status, 201);
+  });
+
+  it("takes all fees off the money that goes back, and asks for the rest when they are more", async () => {
+    await start({ ticketId: cheaper._id, difference: -8, fee: 6, selectedSeats: ["B5", "B6"] });
+    assert.deepEqual([given(), (await now()).feesPaid], [[[booking.intentId, 200]], 6]);
+    const near = await s.addTicket(vendor, { ...leavingIn(99), ...priced(14) });
+    const names = [{ name: "Lena Vogt" }, { name: "Rider 2" }];
+    const { body } = await start({ ticketId: near._id, difference: -4, fee: 6, passengers: names });
+    assert.deepEqual(body.booking.change.feeFor, ["date", "names"]);
+    assert.equal(s.stripe.intents.get(await openPayment()).amount, 200);
+  });
+
   it("gives a seat to one person when a buyer and a mover want it at the same moment", async () => {
     const book = { ticketId: dearer._id, classKey: "train2", selectedSeats: ["B1"], passengers: [{ name: "Quick" }] };
     const replies = await Promise.all([
@@ -232,6 +254,7 @@ describe("moving to another trip", () => {
     assert.equal((await start({ ticketId: dearer._id, difference: 10 })).status, 400);
     assert.equal((await start({ ticketId: dearer._id, difference: 10, boardingPoint: "Airport" })).status, 201);
     await set([at("Airport", "10:00"), at("ZOB", "10:20")]);
+    assert.equal((await start({ ticketId: dearer._id, difference: 10, boardingPoint: "Airport" })).status, 409);
     await change({ ticketId: dearer._id, difference: 10 });
     assert.deepEqual((await now()).boardingPoint, at("ZOB", "10:20"));
     await change({ ticketId: cheaper._id, difference: -18 });
@@ -269,10 +292,11 @@ describe("another class", () => {
     assert.deepEqual([before.classKey, before.className, before.trip], ["train2", "2nd class", undefined]);
   });
 
-  it("can change together with the trip, for one fee", async () => {
-    await change({ ticketId: dearer._id, classKey: "train1", difference: 60, selectedSeats: ["A1", "A2"] });
+  it("can change together with the trip, with a fee for each, and its seats are free", async () => {
+    await change({ fee: 6, ticketId: dearer._id, classKey: "train1", difference: 60, selectedSeats: ["A1", "A2"] });
     const saved = await now();
-    assert.deepEqual([saved.ticketId, saved.classKey, saved.feesPaid], [dearer._id, "train1", 3]);
+    assert.deepEqual([saved.ticketId, saved.classKey, saved.feesPaid], [dearer._id, "train1", 6]);
+    assert.deepEqual(saved.changes[0].feeFor, ["date", "class"]);
   });
 });
 
