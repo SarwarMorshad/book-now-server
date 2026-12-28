@@ -1,4 +1,5 @@
 import { getCollections } from "../config/db.js";
+import { HttpError } from "../utils/httpError.js";
 import { momentOf } from "../utils/zones.js";
 
 /** A filter for tickets anyone may see and book: approved, and not from a blocked vendor. */
@@ -12,6 +13,15 @@ export const leavesAt = ({ departureDate, departureTime, fromZone }) =>
   momentOf(new Date(departureDate).toISOString().slice(0, 10), departureTime, fromZone);
 
 export const hasLeft = (ticket) => leavesAt(ticket) <= new Date();
+
+/** The boarding point someone chose, when the trip has any. Kept whole, so the ticket reads the same later. */
+export const boardingFor = (ticket, place) => {
+  const points = ticket.boardingPoints ?? [];
+  if (!points.length) return {};
+  const point = points.find((item) => item.place === place);
+  if (!point) throw new HttpError(400, "Choose where you will board.");
+  return { boardingPoint: point };
+};
 
 // What an admin approves and a traveller pays for.
 const JOURNEY = [

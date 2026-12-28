@@ -1,5 +1,6 @@
 import { ObjectId } from "mongodb";
 import { getCollections } from "../config/db.js";
+import { recordChange } from "../services/changes.js";
 import { paysFor, recordPayment } from "../services/payments.js";
 import { HttpError } from "../utils/httpError.js";
 
@@ -23,11 +24,13 @@ export const stripeWebhook = (stripe) => async (req, res) => {
   const event = eventFrom(stripe, req);
   if (event.type === "payment_intent.succeeded") {
     const intent = event.data.object;
-    const id = intent.metadata?.bookingId;
+    const { bookingId, changedBooking } = intent.metadata ?? {};
+    const id = bookingId ?? changedBooking;
     const booking = ObjectId.isValid(id) && (await getCollections().bookings.findOne({ _id: new ObjectId(id) }));
-    if (booking && paysFor(intent, booking)) {
+    if (booking && (changedBooking || paysFor(intent, booking))) {
       try {
-        await recordPayment(stripe, booking, intent);
+        if (changedBooking) await recordChange(stripe, booking._id, intent);
+        else await recordPayment(stripe, booking, intent);
       } catch (error) {
         // The money went back to the traveller. That is dealt with, so Stripe need not try again.
         if (error.status !== 409) throw error;
