@@ -2,20 +2,20 @@ import { ObjectId } from "mongodb";
 import { getCollections, inTransaction } from "../config/db.js";
 import { HttpError } from "../utils/httpError.js";
 import { HOLD_MINUTES } from "./bookings.js";
-import { canChange, CHANGE_FEE, feeWith } from "./changeRules.js";
+import { canChange, feeWith } from "./changeRules.js";
 import { cents, dueFor } from "./ledger.js";
 import { lockOtherTrip, timesOf } from "./otherTrips.js";
 import { deletePassports, followTrip, movePassports, readPassports, savePassports } from "./passports.js";
 import { findIntent, giveBack, isPaid, openPayment } from "./payments.js";
-import { euros } from "./refundRules.js";
 import { sendRefunds } from "./refunds.js";
 import { areFree, checkChoice, seatUseOf } from "./seats.js";
 import { boardingFor, hasLeft } from "./tickets.js";
 
 /*
- * A change waits in `booking.change` until it is paid: the `fee`, and the price `difference` of another trip or
- * class. The booking stays as it was until then, and the new seats are held as well as the old ones. Once paid it
- * moves to `booking.changes`, with how things were `before`. One that leaves nothing to pay is made at once.
+ * A change waits in `booking.change` until it is paid: the `fee` for each kind of change in `feeFor`, and the price
+ * `difference` of another trip or class. The booking stays as it was until then, and the new seats are held as well
+ * as the old ones. Once paid it moves to `booking.changes`, with how things were `before`. One that leaves nothing to
+ * pay is made at once.
  */
 
 const CHANGED_ELSEWHERE = "This booking was just changed somewhere else. Load the page again.";
@@ -77,6 +77,32 @@ const newPassports = async (booking, trip, passengers = booking.passengers) => {
   return same(numbers, saved) ? null : numbers;
 };
 
+/**
+ * The kinds of change someone pays the fee for. Another date or class can force them to take other seats or to
+ * board somewhere else. That is free, and only what they choose themselves counts.
+ */
+const paidKinds = async (booking, trip, next, session) => {
+  const { classKey, selectedSeats, boardingPoint } = booking;
+  const hasOtherSeats = async () => {
+    if (next.classKey || !next.selectedSeats) return false;
+    const use = await seatUseOf(trip._id, session, booking._id);
+    return selectedSeats.some(
+      (seat, i) => seat !== next.selectedSeats[i] && areFree(trip, use, { classKey, selectedSeats: [seat] }),
+    );
+  };
+  const hasOtherBoarding =
+    next.boardingPoint &&
+    next.boardingPoint.place !== boardingPoint?.place &&
+    trip.boardingPoints.some(({ place }) => place === boardingPoint?.place);
+  return [
+    next.ticketId && "date",
+    next.classKey && "class",
+    (await hasOtherSeats()) && "seats",
+    hasOtherBoarding && "boarding",
+    (next.passengers || next.newPassports) && "names",
+  ].filter(Boolean);
+};
+
 /** Ends the change that waits, if there is one. A fee that was paid meanwhile still counts, and is never taken twice. */
 export const stopChange = async (stripe, booking) => {
   const { change } = booking;
@@ -99,7 +125,6 @@ export const stopChange = async (stripe, booking) => {
  */
 export const startChange = async (stripe, booking, { fee, difference, ticketId, passengers, ...wanted }) => {
   const { bookings } = getCollections();
-  if (fee !== CHANGE_FEE) throw new HttpError(409, `A change costs ${euros(CHANGE_FEE)}. Load the page again.`);
   await stopChange(stripe, booking);
 
   const changed = await inTransaction(async (session) => {
@@ -122,12 +147,16 @@ export const startChange = async (stripe, booking, { fee, difference, ticketId, 
 
     const { totalPrice = current.totalPrice } = next;
     const dearer = (cents(totalPrice) - cents(current.totalPrice)) / 100;
-    if (dearer !== difference) throw new HttpError(409, "The price changed a moment ago. Load the page again.");
+    const feeFor = await paidKinds(current, trip, next, session);
+    const costs = feeWith(feeFor.length, dearer);
+    if (dearer !== difference || cents(costs) !== cents(fee))
+      throw new HttpError(409, "The price changed a moment ago. Load the page again.");
 
     const now = new Date();
     const change = {
       _id: new ObjectId(),
-      fee: feeWith(dearer),
+      fee: costs,
+      feeFor,
       difference: dearer,
       ...next,
       createdAt: now,
@@ -144,7 +173,7 @@ export const startChange = async (stripe, booking, { fee, difference, ticketId, 
 
 /** Puts a change into the booking and keeps how things were. `trip` is the one they will be on. */
 const applyChange = async (booking, change, { ticket, trip }, paymentIntentId, session) => {
-  const { _id, fee, difference = 0, newPassports: hasPassports, trip: _, ...rest } = change;
+  const { _id, fee, feeFor, difference = 0, newPassports: hasPassports, trip: _, ...rest } = change;
   const { createdAt: __, holdUntil: ___, paymentIntentId: ____, ...next } = rest;
   const before = Object.fromEntries(Object.keys(next).map((field) => [field, booking[field] ?? null]));
   if (next.ticketId) before.trip = timesOf(ticket);
@@ -152,6 +181,7 @@ const applyChange = async (booking, change, { ticket, trip }, paymentIntentId, s
   const done = {
     _id,
     fee,
+    ...(feeFor && { feeFor }),
     difference,
     paidAt: now,
     before,
