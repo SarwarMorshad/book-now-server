@@ -1,4 +1,6 @@
 import { getCollections } from "../config/db.js";
+import { listSearch } from "../middleware/validate.js";
+import { bookingPage, peoplePage, ticketPage } from "../services/adminLists.js";
 import { withDetails } from "../services/bookings.js";
 import { cancelTrip, sendRefunds } from "../services/refunds.js";
 import { withSeats } from "../services/seats.js";
@@ -32,7 +34,12 @@ const judgeTicket = async ({ ids, body }, changes) => {
   throw new HttpError(404, GONE);
 };
 
+// Websites from before the pages do not name one, and get the whole list. Remove that once the new one is live.
+const wantsPage = (req) => req.query.page !== undefined;
+const pageFor = async (req, find) => ({ success: true, ...(await find(listSearch.parse(req.query))) });
+
 export const getAllTickets = async (req, res) => {
+  if (wantsPage(req)) return res.json(await pageFor(req, ticketPage));
   const tickets = await getCollections().tickets.find().sort(NEWEST).toArray();
   res.json({ success: true, count: tickets.length, tickets: await withSeats(tickets) });
 };
@@ -72,6 +79,7 @@ export const toggleAdvertisement = async (req, res) => {
 };
 
 export const getAllUsers = async (req, res) => {
+  if (wantsPage(req)) return res.json(await pageFor(req, peoplePage));
   const users = await getCollections()
     .users.find({}, { projection: { firebaseUid: 0, sessionVersion: 0 } })
     .sort(NEWEST)
@@ -120,6 +128,7 @@ export const unblockVendor = async (req, res) => {
 };
 
 export const getAllBookings = async (req, res) => {
+  if (wantsPage(req)) return res.json(await pageFor(req, bookingPage));
   const list = await getCollections().bookings.find().sort(NEWEST).toArray();
   res.json({ success: true, bookings: await withDetails(list) });
 };

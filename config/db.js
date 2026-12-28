@@ -11,13 +11,18 @@ const uriFromEnv = () => {
 
 // The unique ones stop two requests at the same moment from making the same person or payment twice.
 const createIndexes = async () => {
-  const { users, bookings, transactions, passports } = getCollections();
+  const { users, tickets, bookings, transactions, passports, limits } = getCollections();
   const results = await Promise.allSettled([
     users.createIndex({ email: 1 }, { unique: true }),
     transactions.createIndex({ bookingId: 1 }, { unique: true }),
     bookings.createIndex({ ticketId: 1 }),
+    bookings.createIndex({ userId: 1 }),
+    bookings.createIndex({ createdAt: -1 }),
+    tickets.createIndex({ verificationStatus: 1, departureDate: 1 }),
+    tickets.createIndex({ vendorEmail: 1 }),
     // MongoDB deletes each one by itself once its time has come.
     passports.createIndex({ deleteAt: 1 }, { expireAfterSeconds: 0 }),
+    limits.createIndex({ resetAt: 1 }, { expireAfterSeconds: 0 }),
   ]);
   for (const { reason } of results) {
     // Old data can hold duplicates. Keep running without the index until they are cleaned up.
@@ -56,6 +61,7 @@ export const getCollections = () => {
     transactions: db.collection("transactions"),
     passports: db.collection("passports"),
     health: db.collection("health"),
+    limits: db.collection("limits"),
   };
 };
 
