@@ -65,6 +65,7 @@ const withChanges = (item, booking) => {
       return {
         _id: change._id,
         isChange: true,
+        isCancelled: Boolean(change.cancelled),
         bookingId: item.bookingId,
         ticketTitle: item.ticketTitle,
         amount: Math.max(due, 0) / 100,

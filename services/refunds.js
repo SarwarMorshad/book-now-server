@@ -71,19 +71,28 @@ const closePayments = (stripe, intentIds) =>
   Promise.allSettled(intentIds.filter(Boolean).map((id) => stripe.paymentIntents.cancel(id)));
 
 /**
- * Cancels a paid ticket. The seats go back on sale first and the money follows, so nobody can have both.
+ * Checks that a ticket can be cancelled now, and gives its trip and the `refund` for the whole price or a part of it.
  * `expected` is the refund the traveller agreed to.
  */
-export const cancelTicket = async (stripe, booking, expected) => {
-  const { bookings, tickets } = getCollections();
+export const refundFor = async (booking, expected, totalPrice = booking.totalPrice) => {
   if (booking.status !== "paid") throw new HttpError(409, "Only a paid ticket can be cancelled.");
   if (booking.boardedAt) throw new HttpError(409, "This ticket was used to board, so it can't be cancelled.");
-  const ticket = await tickets.findOne({ _id: booking.ticketId });
-  const refund = ticket && refundNow(ticket, booking);
+  const ticket = await getCollections().tickets.findOne({ _id: booking.ticketId });
+  const refund = ticket && refundNow(ticket, { totalPrice });
   if (!refund) throw new HttpError(409, "This trip has left, so the ticket can't be cancelled.");
   if (refund.amount < expected) {
     throw new HttpError(409, `You would now get ${euros(refund.amount)} back. Check it and try again.`);
   }
+  return { ticket, refund };
+};
+
+/**
+ * Cancels a paid ticket. The seats go back on sale first and the money follows, so nobody can have both.
+ * `expected` is the refund the traveller agreed to.
+ */
+export const cancelTicket = async (stripe, booking, expected) => {
+  const { bookings } = getCollections();
+  const { ticket, refund } = await refundFor(booking, expected);
   const now = new Date();
   await inTransaction(async (session) => {
     const { matchedCount } = await bookings.updateOne(
