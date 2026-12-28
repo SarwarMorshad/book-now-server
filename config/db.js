@@ -17,6 +17,8 @@ const createIndexes = async () => {
     transactions.createIndex({ bookingId: 1 }, { unique: true }),
     bookings.createIndex({ ticketId: 1 }),
     bookings.createIndex({ userId: 1 }),
+    // Few bookings have a change that waits, so only those are in it.
+    bookings.createIndex({ "change.ticketId": 1 }, { sparse: true }),
     bookings.createIndex({ createdAt: -1 }),
     tickets.createIndex({ verificationStatus: 1, departureDate: 1 }),
     tickets.createIndex({ vendorEmail: 1 }),
