@@ -16,30 +16,43 @@ export const findIntent = async (stripe, intentId) => {
   }
 };
 
+export const isPaid = (intent, amount) =>
+  intent.status === "succeeded" && intent.currency === CURRENCY && intent.amount_received === amount;
+
 /** True only when Stripe has the full amount, for this booking. */
 export const paysFor = (intent, booking) =>
-  intent?.status === "succeeded" &&
-  intent.metadata.bookingId === booking._id.toString() &&
-  intent.currency === CURRENCY &&
-  intent.amount_received === centsFor(booking);
+  intent?.metadata.bookingId === booking._id.toString() && isPaid(intent, centsFor(booking));
+
+/** A payment of `amount` cents, or the one from before while it can still be used. */
+export const openPayment = async (stripe, { previousId, amount, metadata, key }) => {
+  const previous = previousId && (await findIntent(stripe, previousId));
+  // Using the same payment again means nobody can be charged twice.
+  if (previous && previous.status !== "canceled") return previous;
+  return stripe.paymentIntents.create(
+    { amount, currency: CURRENCY, payment_method_types: ["card"], metadata },
+    // Two clicks at once get the same payment back from Stripe.
+    { idempotencyKey: `${key}-${amount}-${previous?.id ?? "first"}` },
+  );
+};
+
+/** Gives a whole payment back. Safe to call again. */
+export const giveBack = async (stripe, intentId) => {
+  try {
+    await stripe.refunds.create({ payment_intent: intentId }, { idempotencyKey: `refund-${intentId}` });
+  } catch (error) {
+    // Stripe forgets the key after a while, and its messages can come again days later.
+    if (error.code !== "charge_already_refunded") throw error;
+  }
+};
 
 export const openIntent = async (stripe, booking) => {
-  const previous = booking.paymentIntentId && (await findIntent(stripe, booking.paymentIntentId));
-  // Using the same payment again means one booking can never be charged twice.
-  if (previous && previous.status !== "canceled") return previous;
-
-  const amount = centsFor(booking);
   const bookingId = booking._id.toString();
-  const intent = await stripe.paymentIntents.create(
-    {
-      amount,
-      currency: CURRENCY,
-      payment_method_types: ["card"],
-      metadata: { bookingId, userId: booking.userId.toString() },
-    },
-    // Two clicks at once get the same payment back from Stripe.
-    { idempotencyKey: `booking-${bookingId}-${amount}-${previous?.id ?? "first"}` },
-  );
+  const intent = await openPayment(stripe, {
+    previousId: booking.paymentIntentId,
+    amount: centsFor(booking),
+    metadata: { bookingId, userId: booking.userId.toString() },
+    key: `booking-${bookingId}`,
+  });
   await getCollections().bookings.updateOne(
     { _id: booking._id, status: "held" },
     { $set: { paymentIntentId: intent.id } },
@@ -94,12 +107,7 @@ export const recordPayment = async (stripe, booking, intent) => {
   });
   if (outcome === "done") return;
 
-  try {
-    await stripe.refunds.create({ payment_intent: intent.id }, { idempotencyKey: `refund-${intent.id}` });
-  } catch (error) {
-    // Stripe forgets the key after a while, and its messages can come again days later.
-    if (error.code !== "charge_already_refunded") throw error;
-  }
+  await giveBack(stripe, intent.id);
   if (outcome === "paid twice") {
     throw new HttpError(409, "This booking was paid already, so we gave this second payment back.");
   }
