@@ -7,17 +7,30 @@ import { planOf, seatNames } from "./classes.js";
 const seatUse = async (ticketIds, session, except) => {
   const bookings = await getCollections()
     .bookings.find(
-      { ticketId: { $in: ticketIds }, _id: { $ne: except }, ...keepsSeats() },
+      {
+        _id: { $ne: except },
+        $or: [
+          { ticketId: { $in: ticketIds }, ...keepsSeats() },
+          { "change.ticketId": { $in: ticketIds }, status: "paid" },
+        ],
+      },
       { projection: { ticketId: 1, selectedSeats: 1, change: 1 }, session },
     )
     .toArray();
   const uses = new Map(ticketIds.map((id) => [id.toString(), { bookings: 0, taken: new Set() }]));
-  for (const { ticketId, selectedSeats, change } of bookings) {
+  const keep = (ticketId, seats) => {
     const use = uses.get(ticketId.toString());
+    if (!use) return;
     use.bookings += 1;
-    // Someone who is changing seats keeps the old ones, and holds the new ones while they pay.
+    for (const seat of seats) use.taken.add(seat);
+  };
+  for (const { ticketId, selectedSeats, change } of bookings) {
+    // Someone who is changing keeps the old seats, and holds the new ones while they pay, maybe on another trip.
     const waiting = isHeld(change) ? (change.selectedSeats ?? []) : [];
-    for (const seat of [...selectedSeats, ...waiting]) use.taken.add(seat);
+    if (isHeld(change) && change.ticketId) {
+      keep(ticketId, selectedSeats);
+      keep(change.ticketId, waiting);
+    } else keep(ticketId, [...selectedSeats, ...waiting]);
   }
   return uses;
 };
@@ -42,6 +55,13 @@ export const withSeats = async (tickets) => {
     const sum = (field) => classes.reduce((total, kind) => total + kind[field], 0);
     return { ...ticket, classes, seats: sum("seats"), quantity: sum("free"), isBooked: bookings > 0 };
   });
+};
+
+/** Whether a class of a trip has these seats and nobody else took them. */
+export const areFree = (ticket, { taken }, { classKey, selectedSeats }) => {
+  const kind = planOf(ticket).find(({ key }) => key === classKey);
+  const names = new Set(kind ? seatNames(kind) : []);
+  return selectedSeats.every((seat) => names.has(seat) && !taken.has(seat));
 };
 
 /** Checks the seats someone asks for and returns their class. Call it in a transaction that changed the trip. */

@@ -37,8 +37,8 @@ const byId = (list) => new Map(list.map((item) => [item._id.toString(), item]));
 
 /** Adds the ticket and the traveller to each booking. Travellers do not get the vendor's email, but
  * they do get the code for the QR on a paid ticket, and what cancelling it now would give back (`refundNow`,
- * null once the ticket is used or the trip has left). `changeFee` is what a change costs, null when it is too late
- * for one, and `change` is the one they are paying for. */
+ * null once the ticket is used or the trip has left). `changeFee` is what each kind of change costs, null when it is
+ * too late for one, and `change` is the one they are paying for. */
 export const withDetails = async (bookings, { forTraveller = false } = {}) => {
   const { tickets, users } = getCollections();
   const [ticketList, userList] = await Promise.all([
