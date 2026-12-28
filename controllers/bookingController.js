@@ -1,6 +1,7 @@
 import { getCollections, inTransaction } from "../config/db.js";
 import { board, checkTicket } from "../services/boarding.js";
 import { HOLD_MINUTES, holdEnds, withDetails } from "../services/bookings.js";
+import { cancelSeats } from "../services/cancelSeats.js";
 import { savePassports } from "../services/passports.js";
 import { findIntent, paysFor, recordPayment } from "../services/payments.js";
 import { euros } from "../services/refundRules.js";
@@ -110,17 +111,29 @@ export const cancelBooking = (stripe) => async (req, res) => {
   res.json({ success: true, message: "Seats let go" });
 };
 
-/** Cancels a paid ticket and gives back what the rules allow. `refund` is the amount the traveller was shown. */
+/**
+ * Cancels a paid ticket, or only some of its `seats`, and gives back what the rules allow. `refund` is the amount the
+ * traveller was shown.
+ */
 export const cancelPaidTicket = (stripe) => async (req, res) => {
   const booking = await getCollections().bookings.findOne({ _id: req.ids.bookingId, userId: req.user._id });
   if (!booking) throw new HttpError(404, "We can't find this booking.");
-  const { amount, isWaiting } = await cancelTicket(stripe, booking, req.body.refund);
+  const { refund, seats } = req.body;
+  // Seats that are not in the booking any more never count as "all of them": cancelSeats turns them down.
+  const isAll = !seats || booking.selectedSeats.every((seat) => seats.includes(seat));
+  const {
+    amount,
+    isWaiting,
+    booking: left,
+  } = isAll ? await cancelTicket(stripe, booking, refund) : await cancelSeats(stripe, booking, seats, refund);
+  const [details] = left ? await withDetails([left], { forTraveller: true }) : [];
+  const what = isAll ? "Ticket cancelled" : "Seats cancelled";
   const message = isWaiting
-    ? `Ticket cancelled. We could not send your ${euros(amount)} yet, but it is on our list.`
+    ? `${what}. We could not send your ${euros(amount)} yet, but it is on our list.`
     : amount
-      ? `Ticket cancelled. ${euros(amount)} is on its way to your card.`
-      : "Ticket cancelled";
-  res.json({ success: true, message });
+      ? `${what}. ${euros(amount)} is on its way to your card.`
+      : what;
+  res.json({ success: true, message, refund: { amount, isWaiting }, ...(details && { booking: details }) });
 };
 
 /** Who a ticket is for and whether they may board. Changes nothing, so looking twice does no harm. */
