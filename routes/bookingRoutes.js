@@ -8,11 +8,11 @@ export default (stripe) =>
   Router()
     .param("bookingId", idParam)
     .use(authenticate)
-    .post("/", byPerson(40), body(booking), bookings.createBooking)
+    .post("/", byPerson("book", 40), body(booking), bookings.createBooking)
     .get("/my-bookings", bookings.getUserBookings)
     .get("/vendor", allow("vendor"), bookings.getVendorBookings)
     .post("/check", allow("vendor"), body(ticketCheck), bookings.checkVendorTicket)
     .patch("/:bookingId/board", allow("vendor"), bookings.boardPassengers)
     .get("/:bookingId", bookings.getBookingById)
-    .patch("/:bookingId/cancel", byPerson(40), bookings.cancelBooking(stripe))
-    .patch("/:bookingId/cancel-ticket", byPerson(40), body(ticketReturn), bookings.cancelPaidTicket(stripe));
+    .patch("/:bookingId/cancel", byPerson("let-go", 40), bookings.cancelBooking(stripe))
+    .patch("/:bookingId/cancel-ticket", byPerson("cancel", 40), body(ticketReturn), bookings.cancelPaidTicket(stripe));

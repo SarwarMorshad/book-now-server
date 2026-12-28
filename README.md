@@ -69,6 +69,9 @@ All addresses start with `/api`. Send `Authorization: Bearer <token>` where a lo
 | `POST /auth/logout` | Logged in | Ends all of this person's sessions. Devices still logged in to Firebase get a new one |
 | `PATCH /auth/update-profile` | Logged in | Name and picture |
 | `GET /tickets`, `/tickets/latest`, `/tickets/advertised`, `/tickets/:id` | Anyone | Trips on sale |
+| `GET /tickets/search` | Anyone | One page of trips for a search |
+| `GET /tickets/home` | Anyone | Trips and lowest prices for the home page |
+| `GET /tickets/timetable` | Anyone | What leaves a city on a day |
 | `GET /tickets/vendor/my-tickets`, `POST /tickets`, `PATCH` and `DELETE /tickets/:id` | Vendor | Own trips |
 | `PATCH /tickets/:id/cancel` | Vendor | Cancel an own trip. Everyone who paid gets all of it back |
 | `POST /bookings`, `GET /bookings/my-bookings` | Logged in | Hold seats for 15 minutes, own bookings |
@@ -80,7 +83,7 @@ All addresses start with `/api`. Send `Authorization: Bearer <token>` where a lo
 | `PATCH /bookings/:id/board` | Vendor | Mark a ticket as used |
 | `POST /payments/create-payment-intent`, `POST /payments/confirm-payment`, `GET /payments/transactions` | Logged in | Pay |
 | `POST /payments/webhook` | Stripe, by its signature | Finished payments |
-| `GET /admin/tickets`, `/admin/users`, `/admin/bookings` | Admin | Lists |
+| `GET /admin/tickets`, `/admin/users`, `/admin/bookings` | Admin | Lists. With `?page=1` one page, with `show` and `text` to search |
 | `PATCH /admin/tickets/:id/approve`, `/reject` | Admin | Check a trip. `seen` is the `updatedAt` the admin saw; 409 when the trip changed since |
 | `PATCH /admin/tickets/:id/advertise` | Admin | Show a trip on the home page, or take it off |
 | `PATCH /admin/tickets/:id/cancel` | Admin | Cancel any trip, also of a blocked vendor. Everyone who paid gets all of it back |
@@ -124,4 +127,4 @@ nobody pays. Cancelling a paid ticket or a whole trip deletes them at once.
 - A booking is paid only when Stripe says the full amount arrived for that booking. It is recorded once.
 - Every field that is sent is checked, and fields that are not expected are dropped.
 - Errors never contain inner details, and the log never contains what people sent.
-- Request limits are counted inside each running copy of the server. They slow abuse down but are not a full shield.
+- Limits on logins, bookings and payments are counted in the database, so all running copies of the server share them. The general limit on requests is counted inside each copy. They slow abuse down but are not a full shield.

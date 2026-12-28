@@ -1,6 +1,7 @@
 import { ObjectId } from "mongodb";
 import { z } from "zod";
 import { CLASSES } from "../services/classes.js";
+import { SORT_NAMES } from "../services/tripSearch.js";
 import { HttpError } from "../utils/httpError.js";
 
 const TRANSPORT = Object.keys(CLASSES);
@@ -16,6 +17,23 @@ const id = z
   .string("This address is not complete.")
   .regex(/^[0-9a-f]{24}$/i, "We can't find this.")
   .transform((value) => new ObjectId(value));
+
+// What someone looks for comes from the address bar, so anything odd is left out instead of refused.
+const typed = z.string().trim().max(100).catch("");
+const day = z.iso.date().catch("");
+const page = z.coerce.number().int().min(1).max(100000).catch(1);
+
+export const tripSearch = z.object({
+  from: typed,
+  to: typed,
+  on: day,
+  by: z.enum(TRANSPORT).or(z.literal("")).catch(""),
+  inClass: typed,
+  sort: z.enum(SORT_NAMES).catch("soonest"),
+  page,
+});
+export const timetableSearch = z.object({ from: typed, on: day });
+export const listSearch = z.object({ show: typed, text: typed, page });
 
 export const login = z.object({ idToken: z.string("Log in again to continue.").min(1).max(5000) });
 
