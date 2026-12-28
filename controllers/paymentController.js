@@ -55,12 +55,23 @@ export const getUserTransactions = async (req, res) => {
     const ticket = booking && (await tickets.findOne({ _id: booking.ticketId }));
     item.ticketTitle = ticket?.title ?? "N/A";
   }
-  const refunded = await bookings
-    .find({ _id: { $in: list.map(({ bookingId }) => bookingId) }, refund: { $exists: true } })
+  const booked = await bookings
+    .find({ _id: { $in: list.map(({ bookingId }) => bookingId) } }, { projection: { refund: 1, changes: 1 } })
     .toArray();
-  const refundOf = new Map(refunded.map(({ _id, refund }) => [_id.toString(), refund]));
-  res.json({
-    success: true,
-    transactions: list.map((item) => ({ ...item, refund: refundOf.get(item.bookingId?.toString()) ?? null })),
+  const bookingOf = new Map(booked.map((booking) => [booking._id.toString(), booking]));
+  const all = list.flatMap((item) => {
+    const { refund = null, changes = [] } = bookingOf.get(item.bookingId?.toString()) ?? {};
+    const fees = changes.map(({ _id, fee, paymentIntentId, paidAt }) => ({
+      _id,
+      isChange: true,
+      bookingId: item.bookingId,
+      ticketTitle: item.ticketTitle,
+      amount: fee,
+      paymentIntentId,
+      createdAt: paidAt,
+      refund: refund?.fees ? { ...refund, amount: fee } : null,
+    }));
+    return [{ ...item, refund }, ...fees];
   });
+  res.json({ success: true, transactions: all.sort((a, b) => b.createdAt - a.createdAt) });
 };

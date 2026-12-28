@@ -59,37 +59,50 @@ const passenger = z.object({
     .optional(),
 });
 
+const seats = z
+  .array(z.string().max(8), "Choose your seats again.")
+  .min(1, "Choose at least 1 seat.")
+  .max(10, "You can book 10 seats at most.")
+  .refine((names) => new Set(names).size === names.length, "Choose each seat once.");
+// One for each seat or cabin, in the same order.
+const passengers = z.array(passenger, "Enter the name of each passenger.").max(10);
+const boardingPoint = z.string().trim().max(60);
+const phone = z
+  .string("Enter a phone number.")
+  .trim()
+  .regex(/^\+?\d[\d -]{6,18}$/, "Enter a phone number we can call.");
+
 export const booking = z
   .object({
     ticketId: id,
     classKey: z.string("Choose a class.").max(40),
-    selectedSeats: z
-      .array(z.string().max(8), "Choose your seats again.")
-      .min(1, "Choose at least 1 seat.")
-      .max(10, "You can book 10 seats at most.")
-      .refine((seats) => new Set(seats).size === seats.length, "Choose each seat once."),
-    // One for each seat or cabin, in the same order.
-    passengers: z.array(passenger, "Enter the name of each passenger.").max(10),
+    selectedSeats: seats,
+    passengers,
     // Needed when the trip has boarding points. Checked against them in createBooking.
-    boardingPoint: z.string().trim().max(60).optional(),
-    phone: z
-      .string("Enter a phone number.")
-      .trim()
-      .regex(/^\+?\d[\d -]{6,18}$/, "Enter a phone number we can call."),
+    boardingPoint: boardingPoint.optional(),
+    phone,
   })
   .refine(({ passengers, selectedSeats }) => passengers.length === selectedSeats.length, {
     message: "Enter the name of each passenger.",
   });
+
+export const phoneChange = z.object({ phone });
+/** What someone wants to change, and the `fee` they were shown. Anything left out stays as it is. */
+export const bookingChange = z.object({
+  fee: z.number("Check the fee and try again."),
+  selectedSeats: seats.optional(),
+  passengers: passengers.optional(),
+  boardingPoint: boardingPoint.optional(),
+});
 
 export const ticketReturn = z.object({ refund: z.number("Check the refund and try again.").min(0) });
 
 export const ticketCheck = z.object({ code: text("booking number") });
 
 export const paymentStart = z.object({ bookingId: id });
-export const paymentDone = z.object({
-  bookingId: id,
-  paymentIntentId: z.string("The payment is missing.").regex(/^pi_\w+$/, "The payment is missing."),
-});
+const paymentIntentId = z.string("The payment is missing.").regex(/^pi_\w+$/, "The payment is missing.");
+export const paymentDone = z.object({ bookingId: id, paymentIntentId });
+export const changePaid = z.object({ paymentIntentId });
 
 // Only these fields can come from a vendor. Anything else in the request is dropped.
 const ticket = z.object({

@@ -1,6 +1,6 @@
 import { getCollections } from "../config/db.js";
 import { HttpError } from "../utils/httpError.js";
-import { keepsSeats } from "./bookings.js";
+import { isHeld, keepsSeats } from "./bookings.js";
 import { planOf, seatNames } from "./classes.js";
 
 /** For each trip, the names of the seats that are held or paid, and how many bookings keep them. */
@@ -8,14 +8,16 @@ const seatUse = async (ticketIds, session, except) => {
   const bookings = await getCollections()
     .bookings.find(
       { ticketId: { $in: ticketIds }, _id: { $ne: except }, ...keepsSeats() },
-      { projection: { ticketId: 1, selectedSeats: 1 }, session },
+      { projection: { ticketId: 1, selectedSeats: 1, change: 1 }, session },
     )
     .toArray();
   const uses = new Map(ticketIds.map((id) => [id.toString(), { bookings: 0, taken: new Set() }]));
-  for (const { ticketId, selectedSeats } of bookings) {
+  for (const { ticketId, selectedSeats, change } of bookings) {
     const use = uses.get(ticketId.toString());
     use.bookings += 1;
-    for (const seat of selectedSeats) use.taken.add(seat);
+    // Someone who is changing seats keeps the old ones, and holds the new ones while they pay.
+    const waiting = isHeld(change) ? (change.selectedSeats ?? []) : [];
+    for (const seat of [...selectedSeats, ...waiting]) use.taken.add(seat);
   }
   return uses;
 };
