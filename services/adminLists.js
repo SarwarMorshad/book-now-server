@@ -1,5 +1,6 @@
 import { getCollections } from "../config/db.js";
 import { withDetails } from "./bookings.js";
+import { WAITING_REFUND } from "./ledger.js";
 import { withSeats } from "./seats.js";
 
 const PER_PAGE = 20;
@@ -76,7 +77,6 @@ export const peoplePage = async ({ show, text, page }) => {
   return { ...rest, users: items };
 };
 
-const WAITING_REFUND = { "refund.status": "waiting" };
 /** Seats whose time to pay ran out are still stored as held. */
 const bookingFilter = (show) =>
   ({

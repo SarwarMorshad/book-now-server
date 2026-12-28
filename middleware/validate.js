@@ -87,9 +87,17 @@ export const booking = z
   });
 
 export const phoneChange = z.object({ phone });
-/** What someone wants to change, and the `fee` they were shown. Anything left out stays as it is. */
+/** For the trips a booking can move to. */
+export const otherTripSearch = z.object({ classKey: typed, page });
+/**
+ * What someone wants to change, and the `fee` and price `difference` they were shown. Anything left out stays as
+ * it is. `ticketId` is another trip.
+ */
 export const bookingChange = z.object({
   fee: z.number("Check the fee and try again."),
+  difference: z.number("Check the price and try again.").default(0),
+  ticketId: id.optional(),
+  classKey: z.string("Choose a class.").max(40).optional(),
   selectedSeats: seats.optional(),
   passengers: passengers.optional(),
   boardingPoint: boardingPoint.optional(),

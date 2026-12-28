@@ -27,6 +27,7 @@ export default (stripe) =>
     .patch("/:bookingId/cancel", byPerson("let-go", 40), bookings.cancelBooking(stripe))
     .patch("/:bookingId/cancel-ticket", byPerson("cancel", 40), body(ticketReturn), bookings.cancelPaidTicket(stripe))
     .patch("/:bookingId/phone", byPerson("change", 60), body(phoneChange), changes.changePhone)
+    .get("/:bookingId/other-trips", byPerson("other-trips", 120), changes.getOtherTrips)
     .post("/:bookingId/change", byPerson("change", 60), body(bookingChange), changes.start(stripe))
     .delete("/:bookingId/change", byPerson("change", 60), changes.stop(stripe))
     .post("/:bookingId/change/pay", byPerson("pay", 40), changes.pay(stripe))

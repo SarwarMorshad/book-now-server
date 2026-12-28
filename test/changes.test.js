@@ -77,20 +77,22 @@ const send = (intentId) => {
 };
 
 describe("changing a booking", () => {
-  it("costs one fee, whatever changes together, and only then counts", async () => {
+  it("costs a fee for each kind of change, and only counts once that is paid", async () => {
     const wanted = {
       selectedSeats: ["A5", "A6"],
       boardingPoint: "Berlin Südkreuz",
       passengers: [{ name: "Lena Vogt" }, { name: "Rider 2" }],
     };
-    const { status, body } = await start(wanted);
-    assert.deepEqual([status, body.booking.change.fee, body.booking.changeFee], [201, 3, 3]);
+    assert.equal((await start(wanted)).status, 409);
+    const { status, body } = await start({ ...wanted, fee: 9 });
+    assert.deepEqual([status, body.booking.change.fee, body.booking.changeFee], [201, 9, 3]);
+    assert.deepEqual(body.booking.change.feeFor, ["seats", "boarding", "names"]);
     assert.ok(body.booking.change.secondsLeft > 890);
     assert.deepEqual(await taken(), ["A1", "A2", "A5", "A6"]);
     assert.deepEqual((await now()).selectedSeats, ["A1", "A2"]);
 
     const id = await openPayment();
-    assert.equal(s.stripe.intents.get(id).amount, 300);
+    assert.equal(s.stripe.intents.get(id).amount, 900);
     assert.equal((await confirm(id)).status, 400);
     assert.deepEqual((await now()).selectedSeats, ["A1", "A2"]);
     s.stripe.charge(id);
@@ -101,7 +103,8 @@ describe("changing a booking", () => {
       [saved.selectedSeats, saved.boardingPoint, saved.passengers],
       [["A5", "A6"], POINTS[1], wanted.passengers],
     );
-    assert.deepEqual([saved.change, saved.feesPaid, saved.totalPrice], [undefined, 3, 25]);
+    assert.deepEqual([saved.change, saved.feesPaid, saved.totalPrice], [undefined, 9, 25]);
+    assert.deepEqual([saved.changes[0].feeFor, saved.feeFor], [["seats", "boarding", "names"], undefined]);
     assert.deepEqual(saved.changes[0].before, {
       selectedSeats: ["A1", "A2"],
       boardingPoint: POINTS[0],

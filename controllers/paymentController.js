@@ -1,4 +1,5 @@
 import { getCollections } from "../config/db.js";
+import { dueFor, moneyBack } from "../services/ledger.js";
 import { findIntent, openIntent, paysFor, recordPayment } from "../services/payments.js";
 import { hasLeft } from "../services/tickets.js";
 import { HttpError } from "../utils/httpError.js";
@@ -46,6 +47,36 @@ export const confirmPayment = (stripe) => async (req, res) => {
   res.json({ success: true, message: "Payment recorded" });
 };
 
+/** A payment for a ticket, and those for its changes. A change that made it cheaper paid nothing and gave back. */
+const withChanges = (item, booking) => {
+  const { refund = null, changes = [] } = booking;
+  const backs = moneyBack(booking);
+  const cancelled = backs.find(({ what }) => what === "cancel")?.parts ?? [];
+  const refundOf = (paymentIntentId) => {
+    const part = cancelled.find((back) => back.paymentIntentId === paymentIntentId);
+    return part ? { ...refund, amount: part.amount / 100 } : null;
+  };
+  const rows = changes
+    .filter((change) => dueFor(change))
+    .map((change) => {
+      const due = dueFor(change);
+      const parts = backs.find(({ what }) => what === change._id.toString())?.parts;
+      const paymentIntentId = change.paymentIntentId ?? parts?.[0]?.paymentIntentId;
+      return {
+        _id: change._id,
+        isChange: true,
+        bookingId: item.bookingId,
+        ticketTitle: item.ticketTitle,
+        amount: Math.max(due, 0) / 100,
+        paymentIntentId,
+        createdAt: change.paidAt,
+        refund: due < 0 ? { ...change.back, amount: -due / 100 } : refundOf(paymentIntentId),
+      };
+    });
+  const own = refundOf(booking.paymentIntentId);
+  return [{ ...item, refund: own ?? (refund && { ...refund, amount: 0 }) }, ...rows];
+};
+
 export const getUserTransactions = async (req, res) => {
   const { transactions, tickets, bookings } = getCollections();
   const list = await transactions.find({ userId: req.user._id }).sort({ createdAt: -1 }).toArray();
@@ -56,22 +87,12 @@ export const getUserTransactions = async (req, res) => {
     item.ticketTitle = ticket?.title ?? "N/A";
   }
   const booked = await bookings
-    .find({ _id: { $in: list.map(({ bookingId }) => bookingId) } }, { projection: { refund: 1, changes: 1 } })
+    .find(
+      { _id: { $in: list.map(({ bookingId }) => bookingId) } },
+      { projection: { refund: 1, changes: 1, totalPrice: 1, paymentIntentId: 1 } },
+    )
     .toArray();
   const bookingOf = new Map(booked.map((booking) => [booking._id.toString(), booking]));
-  const all = list.flatMap((item) => {
-    const { refund = null, changes = [] } = bookingOf.get(item.bookingId?.toString()) ?? {};
-    const fees = changes.map(({ _id, fee, paymentIntentId, paidAt }) => ({
-      _id,
-      isChange: true,
-      bookingId: item.bookingId,
-      ticketTitle: item.ticketTitle,
-      amount: fee,
-      paymentIntentId,
-      createdAt: paidAt,
-      refund: refund?.fees ? { ...refund, amount: fee } : null,
-    }));
-    return [{ ...item, refund }, ...fees];
-  });
+  const all = list.flatMap((item) => withChanges(item, bookingOf.get(item.bookingId?.toString()) ?? {}));
   res.json({ success: true, transactions: all.sort((a, b) => b.createdAt - a.createdAt) });
 };
