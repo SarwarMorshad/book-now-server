@@ -50,6 +50,19 @@ export const keepForTrip = (bookingId, ticket, session) =>
     { session },
   );
 
+/** Puts the numbers that waited for a change (`changeId`) in the place of the booking's own. */
+export const movePassports = async (changeId, { _id, ticketId }, ticket, session) => {
+  const { passports } = getCollections();
+  const waiting = await passports.findOneAndDelete({ _id: changeId }, { session });
+  if (!waiting) throw new Error(`The new passports of booking ${_id} are gone.`);
+  await passports.updateOne(
+    { _id },
+    { $set: { ticketId, locked: lock(unlock(waiting.locked, changeId), _id) } },
+    { session, upsert: true },
+  );
+  await keepForTrip(_id, ticket, session);
+};
+
 /** Of one booking (`_id`), or of everyone on a trip (`ticketId`). */
 export const deletePassports = (filter, session) => getCollections().passports.deleteMany(filter, { session });
 

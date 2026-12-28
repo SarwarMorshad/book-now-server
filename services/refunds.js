@@ -9,19 +9,28 @@ const AT_ONCE = 5;
 
 const cents = (amount) => Math.round(amount * 100);
 
-/** Sends one waiting refund. Safe to call again: it first asks Stripe what was already given back. */
-const sendRefund = async (stripe, booking) => {
-  const { data } = await stripe.refunds.list({ payment_intent: booking.paymentIntentId, limit: 100 });
+/** Gives `amount` euros of one payment back. Safe to call again: it first asks Stripe what was already given back. */
+const giveBackPart = async (stripe, bookingId, intentId, amount) => {
+  const { data } = await stripe.refunds.list({ payment_intent: intentId, limit: 100 });
   const failed = data.filter(({ status }) => ["failed", "canceled"].includes(status));
   const given = data.filter((refund) => !failed.includes(refund)).reduce((sum, { amount }) => sum + amount, 0);
-  const owed = cents(booking.refund.amount) - given;
+  const owed = cents(amount) - given;
   if (owed > 0) {
     const refund = await stripe.refunds.create(
-      { payment_intent: booking.paymentIntentId, amount: owed, metadata: { bookingId: booking._id.toString() } },
+      { payment_intent: intentId, amount: owed, metadata: { bookingId: bookingId.toString() } },
       // Two tries at the same moment give one refund. After a failed one, Stripe must see a new request.
-      { idempotencyKey: `cancel-${booking._id}-${owed}-${failed.length}` },
+      { idempotencyKey: `cancel-${intentId}-${owed}-${failed.length}` },
     );
     if (["failed", "canceled"].includes(refund.status)) throw new Error("Stripe could not make the refund.");
+  }
+};
+
+/** Sends one waiting refund: of the ticket, and of the fees for changes when the whole trip was cancelled. */
+const sendRefund = async (stripe, booking) => {
+  const { _id, paymentIntentId, refund, changes = [] } = booking;
+  await giveBackPart(stripe, _id, paymentIntentId, refund.amount);
+  if (refund.fees) {
+    for (const change of changes) await giveBackPart(stripe, _id, change.paymentIntentId, change.fee);
   }
   await getCollections().bookings.updateOne(
     { _id: booking._id, "refund.status": "waiting" },
@@ -45,6 +54,10 @@ export const sendRefunds = async (stripe, filter = {}) => {
   }
   return { sent, waiting: waiting.length - sent };
 };
+
+/** Closes card forms that are still open. One that was just paid is given back when Stripe tells us. */
+const closePayments = (stripe, intentIds) =>
+  Promise.allSettled(intentIds.filter(Boolean).map((id) => stripe.paymentIntents.cancel(id)));
 
 /**
  * Cancels a paid ticket. The seats go back on sale first and the money follows, so nobody can have both.
@@ -72,12 +85,14 @@ export const cancelTicket = async (stripe, booking, expected) => {
           updatedAt: now,
           refund: { ...refund, status: refund.amount ? "waiting" : "none" },
         },
+        $unset: { change: "" },
       },
       { session },
     );
     if (!matchedCount) throw new HttpError(409, "This ticket was used or cancelled a moment ago.");
-    await deletePassports({ _id: booking._id }, session);
+    await deletePassports({ _id: { $in: [booking._id, booking.change?._id ?? booking._id] } }, session);
   });
+  await closePayments(stripe, [booking.change?.paymentIntentId]);
   const { waiting } = refund.amount ? await sendRefunds(stripe, { _id: booking._id }) : { waiting: 0 };
   return { ...refund, isWaiting: waiting > 0 };
 };
@@ -102,6 +117,9 @@ export const cancelTrip = async (stripe, ticket, by) => {
         { session },
       );
       const held = await bookings.find({ ticketId, ...keepsSeats(), status: "held" }, { session }).toArray();
+      const changing = await bookings
+        .find({ ticketId, status: "paid", change: { $exists: true } }, { session })
+        .toArray();
       await bookings.updateMany(
         { _id: { $in: held.map(({ _id }) => _id) } },
         { $set: { ...cancelled, status: "cancelled" } },
@@ -114,19 +132,17 @@ export const cancelTrip = async (stripe, ticket, by) => {
             $set: {
               ...cancelled,
               status: "ticketCancelled",
-              refund: { percent: 100, amount: "$totalPrice", status: "waiting" },
+              refund: { percent: 100, amount: "$totalPrice", fees: { $ifNull: ["$feesPaid", 0] }, status: "waiting" },
             },
           },
+          { $unset: "change" },
         ],
         { session },
       );
       await deletePassports({ ticketId }, session);
-      return held;
+      return [...held, ...changing.map(({ change }) => change)].map(({ paymentIntentId }) => paymentIntentId);
     });
-    // Stops card forms that are still open. One that was just paid is given back by recordPayment.
-    await Promise.allSettled(
-      unpaid.filter((b) => b.paymentIntentId).map((b) => stripe.paymentIntents.cancel(b.paymentIntentId)),
-    );
+    await closePayments(stripe, unpaid);
   }
   const { sent, waiting } = await sendRefunds(stripe, { ticketId });
   const message = waiting

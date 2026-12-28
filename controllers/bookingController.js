@@ -6,7 +6,7 @@ import { findIntent, paysFor, recordPayment } from "../services/payments.js";
 import { euros } from "../services/refundRules.js";
 import { cancelTicket } from "../services/refunds.js";
 import { checkChoice, seatUseOf } from "../services/seats.js";
-import { hasLeft, onSale } from "../services/tickets.js";
+import { boardingFor, hasLeft, onSale } from "../services/tickets.js";
 import { HttpError } from "../utils/httpError.js";
 
 const NEWEST = { createdAt: -1 };
@@ -18,15 +18,6 @@ const passportsFor = (ticket, passengers) => {
     throw new HttpError(400, "Enter the passport number of each passenger.");
   }
   return passengers.map(({ passport }) => passport);
-};
-
-/** The boarding point someone chose, when the trip has any. Kept whole, so the ticket reads the same later. */
-const boardingFor = (ticket, place) => {
-  const points = ticket.boardingPoints ?? [];
-  if (!points.length) return {};
-  const point = points.find((item) => item.place === place);
-  if (!point) throw new HttpError(400, "Choose where you will board.");
-  return { boardingPoint: point };
 };
 
 /** Holds the seats for a short time. They are sold once paid for. */
@@ -143,8 +134,8 @@ export const boardPassengers = async (req, res) => {
 };
 
 /** Vendors call people whose trip was cancelled. For a ticket someone gave back, they only need the money. */
-const forVendor = ({ passengers, phone, user, ...booking }) =>
-  booking.cancelledBy === "traveller" ? booking : { ...booking, phone, user, passengers };
+const forVendor = ({ passengers, phone, user, changes, ...booking }) =>
+  booking.cancelledBy === "traveller" ? booking : { ...booking, phone, user, passengers, changes };
 
 /** The bookings people paid for on a vendor's trips: those that stand, and those that were cancelled later. */
 export const getVendorBookings = async (req, res) => {
