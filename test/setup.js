@@ -53,11 +53,11 @@ const fakeStripe = () => {
       },
     },
     refunds: {
-      create: async ({ payment_intent, amount }, { idempotencyKey }) => {
+      create: async ({ payment_intent, amount, metadata }, { idempotencyKey }) => {
         const before = given.find((r) => r.key === idempotencyKey);
         if (before) return before;
         const left = intents.get(payment_intent)?.amount_received ?? 0;
-        const refund = { key: idempotencyKey, payment_intent, amount: amount ?? left, status: "succeeded" };
+        const refund = { key: idempotencyKey, payment_intent, amount: amount ?? left, metadata, status: "succeeded" };
         given.push(refund);
         return refund;
       },

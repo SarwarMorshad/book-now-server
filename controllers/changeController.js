@@ -1,6 +1,8 @@
 import { getCollections } from "../config/db.js";
 import { withDetails } from "../services/bookings.js";
-import { confirmChange, payForChange, startChange, stopChange } from "../services/changes.js";
+import { otherTripSearch } from "../middleware/validate.js";
+import { checkOpen, confirmChange, payForChange, startChange, stopChange } from "../services/changes.js";
+import { otherTrips } from "../services/otherTrips.js";
 import { hasLeft } from "../services/tickets.js";
 import { HttpError } from "../utils/httpError.js";
 
@@ -10,6 +12,16 @@ const ownBooking = async ({ ids, user }) => {
   return booking;
 };
 
+/** The trips this booking can move to, in the class it has now or in `classKey`. */
+export const getOtherTrips = async (req, res) => {
+  const { classKey, page } = otherTripSearch.parse(req.query);
+  const booking = await ownBooking(req);
+  const ticket = await getCollections().tickets.findOne({ _id: booking.ticketId });
+  checkOpen(booking, ticket);
+  res.json({ success: true, ...(await otherTrips(ticket, { classKey: classKey || booking.classKey, page })) });
+};
+
+/** Holds the change until it is paid. One that costs nothing or gives money back is made at once: no `change`. */
 export const start = (stripe) => async (req, res) => {
   const changed = await startChange(stripe, await ownBooking(req), req.body);
   const [booking] = await withDetails([changed], { forTraveller: true });

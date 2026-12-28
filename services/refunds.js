@@ -1,47 +1,58 @@
+import { ObjectId } from "mongodb";
 import { getCollections, inTransaction } from "../config/db.js";
 import { HttpError } from "../utils/httpError.js";
 import { keepsSeats } from "./bookings.js";
 import { deletePassports } from "./passports.js";
+import { moneyBack, WAITING_REFUND } from "./ledger.js";
 import { euros, refundNow } from "./refundRules.js";
 import { hasLeft } from "./tickets.js";
 
 const AT_ONCE = 5;
 
-const cents = (amount) => Math.round(amount * 100);
-
-/** Gives `amount` euros of one payment back. Safe to call again: it first asks Stripe what was already given back. */
-const giveBackPart = async (stripe, bookingId, intentId, amount) => {
-  const { data } = await stripe.refunds.list({ payment_intent: intentId, limit: 100 });
+/**
+ * Gives `amount` cents of one payment back. Safe to call again: it first asks Stripe what was already given back
+ * for `what`, see ledger.js.
+ */
+const giveBackPart = async (stripe, bookingId, what, { paymentIntentId, amount }) => {
+  const refunds = await stripe.refunds.list({ payment_intent: paymentIntentId, limit: 100 });
+  // Refunds from before tickets could change their price do not say what they are for.
+  const data = refunds.data.filter(({ metadata }) => (metadata?.for ?? "cancel") === what);
   const failed = data.filter(({ status }) => ["failed", "canceled"].includes(status));
   const given = data.filter((refund) => !failed.includes(refund)).reduce((sum, { amount }) => sum + amount, 0);
-  const owed = cents(amount) - given;
+  const owed = amount - given;
   if (owed > 0) {
     const refund = await stripe.refunds.create(
-      { payment_intent: intentId, amount: owed, metadata: { bookingId: bookingId.toString() } },
+      { payment_intent: paymentIntentId, amount: owed, metadata: { bookingId: bookingId.toString(), for: what } },
       // Two tries at the same moment give one refund. After a failed one, Stripe must see a new request.
-      { idempotencyKey: `cancel-${intentId}-${owed}-${failed.length}` },
+      { idempotencyKey: `${what}-${paymentIntentId}-${owed}-${failed.length}` },
     );
     if (["failed", "canceled"].includes(refund.status)) throw new Error("Stripe could not make the refund.");
   }
 };
 
-/** Sends one waiting refund: of the ticket, and of the fees for changes when the whole trip was cancelled. */
+/** Sends what waits for one booking: for a change that made it cheaper, and for the ticket when it was cancelled. */
 const sendRefund = async (stripe, booking) => {
-  const { _id, paymentIntentId, refund, changes = [] } = booking;
-  await giveBackPart(stripe, _id, paymentIntentId, refund.amount);
-  if (refund.fees) {
-    for (const change of changes) await giveBackPart(stripe, _id, change.paymentIntentId, change.fee);
+  const { _id } = booking;
+  const { bookings } = getCollections();
+  for (const { what, parts, status } of moneyBack(booking)) {
+    if (status !== "waiting") continue;
+    for (const part of parts) await giveBackPart(stripe, _id, what, part);
+    const sentAt = new Date();
+    if (what === "cancel") {
+      await bookings.updateOne({ _id }, { $set: { "refund.status": "sent", "refund.sentAt": sentAt } });
+    } else {
+      await bookings.updateOne(
+        { _id, "changes._id": new ObjectId(what) },
+        { $set: { "changes.$.back": { status: "sent", sentAt } } },
+      );
+    }
   }
-  await getCollections().bookings.updateOne(
-    { _id: booking._id, "refund.status": "waiting" },
-    { $set: { "refund.status": "sent", "refund.sentAt": new Date() } },
-  );
 };
 
 /** Sends the waiting refunds that match. One that fails stays waiting, and does not stop the others. */
 export const sendRefunds = async (stripe, filter = {}) => {
   const waiting = await getCollections()
-    .bookings.find({ ...filter, status: "ticketCancelled", "refund.status": "waiting" })
+    .bookings.find({ $and: [filter, WAITING_REFUND] })
     .toArray();
   let sent = 0;
   for (let i = 0; i < waiting.length; i += AT_ONCE) {
@@ -76,7 +87,8 @@ export const cancelTicket = async (stripe, booking, expected) => {
   const now = new Date();
   await inTransaction(async (session) => {
     const { matchedCount } = await bookings.updateOne(
-      { _id: booking._id, status: "paid", boardedAt: null },
+      // The refund is a part of this price. A change made meanwhile could have made it another one.
+      { _id: booking._id, status: "paid", boardedAt: null, totalPrice: booking.totalPrice, ticketId: ticket._id },
       {
         $set: {
           status: "ticketCancelled",
@@ -89,7 +101,8 @@ export const cancelTicket = async (stripe, booking, expected) => {
       },
       { session },
     );
-    if (!matchedCount) throw new HttpError(409, "This ticket was used or cancelled a moment ago.");
+    if (!matchedCount)
+      throw new HttpError(409, "This ticket was changed, used or cancelled a moment ago. Load the page again.");
     await deletePassports({ _id: { $in: [booking._id, booking.change?._id ?? booking._id] } }, session);
   });
   await closePayments(stripe, [booking.change?.paymentIntentId]);
@@ -117,9 +130,9 @@ export const cancelTrip = async (stripe, ticket, by) => {
         { session },
       );
       const held = await bookings.find({ ticketId, ...keepsSeats(), status: "held" }, { session }).toArray();
-      const changing = await bookings
-        .find({ ticketId, status: "paid", change: { $exists: true } }, { session })
-        .toArray();
+      // Changes that wait on this trip, and those of people who want to move to it.
+      const onIt = { $or: [{ ticketId }, { "change.ticketId": ticketId }], status: "paid", change: { $exists: true } };
+      const changing = await bookings.find(onIt, { session }).toArray();
       await bookings.updateMany(
         { _id: { $in: held.map(({ _id }) => _id) } },
         { $set: { ...cancelled, status: "cancelled" } },
@@ -139,7 +152,9 @@ export const cancelTrip = async (stripe, ticket, by) => {
         ],
         { session },
       );
-      await deletePassports({ ticketId }, session);
+      await bookings.updateMany({ "change.ticketId": ticketId }, { $unset: { change: "" } }, { session });
+      const waiting = changing.map(({ change }) => change._id);
+      await deletePassports({ $or: [{ ticketId }, { _id: { $in: waiting } }] }, session);
       return [...held, ...changing.map(({ change }) => change)].map(({ paymentIntentId }) => paymentIntentId);
     });
     await closePayments(stripe, unpaid);
