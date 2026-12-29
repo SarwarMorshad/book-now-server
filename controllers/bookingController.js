@@ -1,7 +1,9 @@
+import { ObjectId } from "mongodb";
 import { getCollections, inTransaction } from "../config/db.js";
 import { board, checkTicket } from "../services/boarding.js";
 import { HOLD_MINUTES, holdEnds, withDetails } from "../services/bookings.js";
 import { cancelSeats } from "../services/cancelSeats.js";
+import { checkOrder, pairUp, sameOrder } from "../services/pairs.js";
 import { savePassports } from "../services/passports.js";
 import { findIntent, paysFor, recordPayment } from "../services/payments.js";
 import { euros } from "../services/refundRules.js";
@@ -21,53 +23,77 @@ const passportsFor = (ticket, passengers) => {
   return passengers.map(({ passport }) => passport);
 };
 
-/** Holds the seats for a short time. They are sold once paid for. */
-export const createBooking = async (req, res) => {
-  const { ticketId, classKey, selectedSeats, phone } = req.body;
+/** Holds the seats of one trip. Gives the booking and its trip. */
+const holdSeats = async (forSale, { user, leg, passengers, phone, now }, session) => {
+  const { ticketId, classKey, selectedSeats, boardingPoint } = leg;
   const { tickets, bookings } = getCollections();
+  // Changing the trip first makes requests for the same trip wait for each other, so two people can
+  // never both get the last seat. It must be a real change: a counter always is, a time may not be.
+  const ticket = await tickets.findOneAndUpdate(
+    { ...forSale, _id: ticketId },
+    { $inc: { requestCount: 1 } },
+    { session },
+  );
+  if (!ticket) throw new HttpError(404, "This trip is not on sale.");
+  if (hasLeft(ticket)) throw new HttpError(409, "This trip has left.");
+  // One unpaid booking per trip, so nobody can keep a whole bus from being sold.
+  const waiting = { userId: user._id, ticketId, status: "held", holdUntil: { $gt: now } };
+  if (await bookings.findOne(waiting, { session })) {
+    throw new HttpError(409, "You have seats on this trip waiting for payment. Pay for them or let them go first.");
+  }
+  const { name, price, item } = checkChoice(ticket, await seatUseOf(ticketId, session), leg);
+  const booking = {
+    _id: new ObjectId(),
+    userId: user._id,
+    ticketId,
+    classKey,
+    // Kept with the booking, so it reads the same whatever happens to the trip later.
+    className: name,
+    item,
+    quantity: selectedSeats.length,
+    totalPrice: price * selectedSeats.length,
+    selectedSeats,
+    passengers: passengers.map((passenger) => ({ name: passenger.name })),
+    phone,
+    ...boardingFor(ticket, boardingPoint),
+    status: "held",
+    holdUntil: holdEnds(ticket, now),
+    createdAt: now,
+    updatedAt: now,
+  };
+  return { ticket, booking, passports: passportsFor(ticket, passengers) };
+};
+
+/** Holds the seats for a short time, for a return trip on both trips or on none. They are sold once paid for. */
+export const createBooking = async (req, res) => {
+  const { passengers, phone, back, ...there } = req.body;
+  const forSale = await onSale();
   const now = new Date();
-  const forSale = { ...(await onSale()), _id: ticketId };
 
-  const booking = await inTransaction(async (session) => {
-    // Changing the trip first makes requests for the same trip wait for each other, so two people can
-    // never both get the last seat. It must be a real change: a counter always is, a time may not be.
-    const ticket = await tickets.findOneAndUpdate(forSale, { $inc: { requestCount: 1 } }, { session });
-    if (!ticket) throw new HttpError(404, "This trip is not on sale.");
-    if (hasLeft(ticket)) throw new HttpError(409, "This trip has left.");
-    // One unpaid booking per trip, so nobody can keep a whole bus from being sold.
-    const waiting = { userId: req.user._id, ticketId, status: "held", holdUntil: { $gt: now } };
-    if (await bookings.findOne(waiting, { session })) {
-      throw new HttpError(409, "You have seats on this trip waiting for payment. Pay for them or let them go first.");
+  const held = await inTransaction(async (session) => {
+    const legs = [];
+    for (const leg of back ? [there, back] : [there]) {
+      legs.push(await holdSeats(forSale, { user: req.user, leg, passengers, phone, now }, session));
     }
-    const { name, price, item } = checkChoice(ticket, await seatUseOf(ticketId, session), req.body);
-
-    const passports = passportsFor(ticket, req.body.passengers);
-    const held = {
-      userId: req.user._id,
-      ticketId,
-      classKey,
-      // Kept with the booking, so it reads the same whatever happens to the trip later.
-      className: name,
-      item,
-      quantity: selectedSeats.length,
-      totalPrice: price * selectedSeats.length,
-      selectedSeats,
-      passengers: req.body.passengers.map((passenger) => ({ name: passenger.name })),
-      phone,
-      ...boardingFor(ticket, req.body.boardingPoint),
-      status: "held",
-      holdUntil: holdEnds(ticket, now),
-      createdAt: now,
-      updatedAt: now,
-    };
-    await bookings.insertOne(held, { session });
-    if (passports) await savePassports(held, passports, session);
-    return held;
+    const list = legs.map(({ booking }) => booking);
+    if (back) {
+      checkOrder(...legs.map(({ ticket }) => ticket));
+      pairUp(...list);
+      // They are paid for together, so the time runs out for both at once.
+      const holdUntil = new Date(Math.min(...list.map((booking) => booking.holdUntil)));
+      for (const booking of list) booking.holdUntil = holdUntil;
+    }
+    await getCollections().bookings.insertMany(list, { session });
+    for (const { booking, passports } of legs) if (passports) await savePassports(booking, passports, session);
+    return list;
   });
-  const [details] = await withDetails([booking], { forTraveller: true });
-  res
-    .status(201)
-    .json({ success: true, message: `Pay within ${HOLD_MINUTES} minutes to keep these seats.`, booking: details });
+  const [booking, bookingBack] = await withDetails(held, { forTraveller: true });
+  res.status(201).json({
+    success: true,
+    message: `Pay within ${HOLD_MINUTES} minutes to keep these seats.`,
+    booking,
+    ...(bookingBack && { back: bookingBack }),
+  });
 };
 
 export const getUserBookings = async (req, res) => {
@@ -86,7 +112,7 @@ export const getBookingById = async (req, res) => {
   res.json({ success: true, booking });
 };
 
-/** Lets held seats go before the time runs out. A payment that went through meanwhile still counts. */
+/** Lets held seats go before the time runs out, for a return trip on both trips. A payment that went through meanwhile still counts. */
 export const cancelBooking = (stripe) => async (req, res) => {
   const { bookings } = getCollections();
   const booking = await bookings.findOne({ _id: req.ids.bookingId, userId: req.user._id });
@@ -103,9 +129,12 @@ export const cancelBooking = (stripe) => async (req, res) => {
     await stripe.paymentIntents.cancel(booking.paymentIntentId).catch(() => {});
   }
   const now = new Date();
-  const { matchedCount } = await bookings.updateOne(
-    { _id: booking._id, status: "held" },
-    { $set: { status: "cancelled", cancelledAt: now, updatedAt: now } },
+  const { matchedCount } = await inTransaction((session) =>
+    bookings.updateMany(
+      { ...sameOrder(booking), status: "held" },
+      { $set: { status: "cancelled", cancelledAt: now, updatedAt: now } },
+      { session },
+    ),
   );
   if (!matchedCount) throw new HttpError(409, "Only seats waiting for payment can be let go.");
   res.json({ success: true, message: "Seats let go" });
@@ -121,11 +150,9 @@ export const cancelPaidTicket = (stripe) => async (req, res) => {
   const { refund, seats } = req.body;
   // Seats that are not in the booking any more never count as "all of them": cancelSeats turns them down.
   const isAll = !seats || booking.selectedSeats.every((seat) => seats.includes(seat));
-  const {
-    amount,
-    isWaiting,
-    booking: left,
-  } = isAll ? await cancelTicket(stripe, booking, refund) : await cancelSeats(stripe, booking, seats, refund);
+  const done = isAll ? await cancelTicket(stripe, booking, refund) : await cancelSeats(stripe, booking, seats, refund);
+  const { isWaiting, booking: left } = done;
+  const amount = done.amount + (done.fees ?? 0);
   const [details] = left ? await withDetails([left], { forTraveller: true }) : [];
   const what = isAll ? "Ticket cancelled" : "Seats cancelled";
   const message = isWaiting
