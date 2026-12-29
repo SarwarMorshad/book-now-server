@@ -11,7 +11,7 @@ const uriFromEnv = () => {
 
 // The unique ones stop two requests at the same moment from making the same person or payment twice.
 const createIndexes = async () => {
-  const { users, tickets, bookings, transactions, passports, limits } = getCollections();
+  const { users, tickets, regularTrips, bookings, transactions, passports, limits } = getCollections();
   const results = await Promise.allSettled([
     users.createIndex({ email: 1 }, { unique: true }),
     transactions.createIndex({ bookingId: 1 }, { unique: true }),
@@ -23,6 +23,9 @@ const createIndexes = async () => {
     bookings.createIndex({ createdAt: -1 }),
     tickets.createIndex({ verificationStatus: 1, departureDate: 1 }),
     tickets.createIndex({ vendorEmail: 1 }),
+    tickets.createIndex({ regularId: 1, departureDate: 1 }, { sparse: true }),
+    regularTrips.createIndex({ vendorEmail: 1 }),
+    regularTrips.createIndex({ verificationStatus: 1, filledTo: 1 }),
     // MongoDB deletes each one by itself once its time has come.
     passports.createIndex({ deleteAt: 1 }, { expireAfterSeconds: 0 }),
     limits.createIndex({ resetAt: 1 }, { expireAfterSeconds: 0 }),
@@ -60,6 +63,7 @@ export const getCollections = () => {
   return {
     users: db.collection("users"),
     tickets: db.collection("tickets"),
+    regularTrips: db.collection("regularTrips"),
     bookings: db.collection("bookings"),
     transactions: db.collection("transactions"),
     passports: db.collection("passports"),

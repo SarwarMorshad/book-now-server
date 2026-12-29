@@ -1,6 +1,7 @@
 import { getCollections } from "../config/db.js";
 import { withDetails } from "./bookings.js";
 import { WAITING_REFUND } from "./ledger.js";
+import { HttpError } from "../utils/httpError.js";
 import { withSeats } from "./seats.js";
 
 const PER_PAGE = 20;
@@ -18,14 +19,19 @@ const contains = (text, ...parts) => ({
 });
 const ROUTE = ["$fromLocation", " to ", "$toLocation"];
 
-/** One page of a collection. `first` is a condition for what comes before everything else. */
-const pageOf = async (collection, { filter, page, first = false, hide = [] }) => {
-  const total = await collection.countDocuments(filter);
+/**
+ * One page of a collection, mixed with another one if there is an `also` ({ collection, filter }).
+ * `first` is a condition for what comes before everything else.
+ */
+const pageOf = async (collection, { filter, page, first = false, hide = [], also }) => {
+  const counts = [collection.countDocuments(filter), also?.collection.countDocuments(also.filter) ?? 0];
+  const total = (await Promise.all(counts)).reduce((sum, count) => sum + count);
   const pages = Math.max(1, Math.ceil(total / PER_PAGE));
   const shown = Math.min(page, pages);
   const items = await collection
     .aggregate([
       { $match: filter },
+      ...(also ? [{ $unionWith: { coll: also.collection.collectionName, pipeline: [{ $match: also.filter }] } }] : []),
       { $set: { isFirst: first } },
       { $sort: { isFirst: -1, ...NEWEST } },
       { $skip: (shown - 1) * PER_PAGE },
@@ -44,20 +50,42 @@ const TICKETS = {
   rejected: { verificationStatus: "rejected" },
   cancelled: { verificationStatus: "cancelled" },
   home: { isAdvertised: true },
+  regular: { $expr: false },
+};
+const WAITING_REGULAR = { $or: [{ verificationStatus: "pending" }, { change: { $exists: true } }] };
+const REGULAR = { ...TICKETS, pending: WAITING_REGULAR, regular: {} };
+/** Trips that run once. A regular trip is one line in the list, not one for each day. */
+const RUNS_ONCE = { regularId: { $exists: false } };
+
+const MAX_ON_HOME = 6;
+export const checkRoomOnHome = async () => {
+  const { tickets, regularTrips } = getCollections();
+  const [single, regular] = await Promise.all([
+    tickets.countDocuments({ ...TICKETS.home, ...RUNS_ONCE }),
+    regularTrips.countDocuments(TICKETS.home),
+  ]);
+  if (single + regular >= MAX_ON_HOME) {
+    throw new HttpError(400, `The home page can show ${MAX_ON_HOME} tickets at most.`);
+  }
 };
 
-/** Trips for the admin, those that wait to be checked first. `waiting` counts them all. */
+/** Trips and regular trips for the admin, those that wait to be checked first. `waiting` counts them all. */
 export const ticketPage = async ({ show, text, page }) => {
-  const { tickets } = getCollections();
-  const filter = both(
-    TICKETS[show],
-    text && contains(text, ...ROUTE, " ", "$title", " ", "$vendorName", " ", "$vendorEmail"),
-  );
-  const [{ items, ...rest }, waiting] = await Promise.all([
-    pageOf(tickets, { filter, page, first: { $eq: ["$verificationStatus", "pending"] } }),
-    tickets.countDocuments(TICKETS.pending),
+  const { tickets, regularTrips } = getCollections();
+  const words = text && contains(text, ...ROUTE, " ", "$title", " ", "$vendorName", " ", "$vendorEmail");
+  const filter = both(RUNS_ONCE, TICKETS[show], words);
+  // Stopped by their vendors, so there is nothing to do with them.
+  const also = {
+    collection: regularTrips,
+    filter: both({ verificationStatus: { $ne: "stopped" } }, REGULAR[show], words),
+  };
+  const isWaiting = { $or: [{ $eq: ["$verificationStatus", "pending"] }, { $ne: [{ $type: "$change" }, "missing"] }] };
+  const [{ items, ...rest }, single, regular] = await Promise.all([
+    pageOf(tickets, { filter, page, first: isWaiting, also }),
+    tickets.countDocuments({ ...TICKETS.pending, ...RUNS_ONCE }),
+    regularTrips.countDocuments(WAITING_REGULAR),
   ]);
-  return { ...rest, tickets: await withSeats(items), waiting };
+  return { ...rest, tickets: await withSeats(items), waiting: single + regular };
 };
 
 const PEOPLE = {

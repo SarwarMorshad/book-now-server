@@ -166,6 +166,21 @@ export const newTicket = ticket.extend({
 });
 export const ticketChanges = ticket.partial();
 
+/** A trip that runs every week. It arrives by the clock, so summer and winter time need no thought. */
+export const regularTrip = newTicket.omit({ departureDate: true, durationMinutes: true, isClosed: true }).extend({
+  // Monday is 1 and Sunday is 7.
+  days: z
+    .array(z.int().min(1).max(7), "Choose the days it runs.")
+    .min(1, "Choose at least one day.")
+    .max(7)
+    .refine((days) => new Set(days).size === days.length, "Choose each day once.")
+    .transform((days) => days.toSorted()),
+  firstDay: z.iso.date("Choose the first day."),
+  lastDay: z.iso.date("Choose the last day.").or(z.literal("")).default(""),
+  arrivalTime: clock,
+  arrivalDays: z.int("Choose the day it arrives.").min(0).max(3).default(0),
+});
+
 /** Replaces `req.body` with the checked version, or answers with the first problem. */
 export const body = (schema) => (req, res, next) => {
   const { data, error } = schema.safeParse(req.body ?? {});

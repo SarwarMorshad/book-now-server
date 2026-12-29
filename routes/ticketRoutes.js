@@ -17,6 +17,7 @@ export default (stripe) =>
     .get("/advertised", tickets.getAdvertisedTickets)
     .get("/vendor/my-tickets", vendor, tickets.getVendorTickets)
     .get("/:ticketId", tickets.getTicketById)
+    .get("/:ticketId/days", tickets.getOtherDays)
     .get("/:ticketId/seats", tickets.getSeatPlan)
     .post("/", vendor, notBlocked, body(newTicket), tickets.addTicket)
     .patch("/:ticketId", vendor, notBlocked, body(ticketChanges), tickets.updateTicket)

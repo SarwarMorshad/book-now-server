@@ -1,9 +1,9 @@
 import { PLACES } from "../data/places.js";
-import { newTicket } from "../middleware/validate.js";
+import { newTicket, regularTrip } from "../middleware/validate.js";
 import { withClasses } from "../services/classes.js";
 import { withPlaces } from "../services/places.js";
-import { leavesAt } from "../services/tickets.js";
-import { momentOf } from "../utils/zones.js";
+import { durationOf } from "../services/tickets.js";
+import { dayAfter } from "../utils/zones.js";
 
 /**
  * Made-up trips on real routes, for a website that is a demo. Neither company exists.
@@ -396,8 +396,6 @@ const PLANE = {
   ],
 };
 
-const DAY = 24 * 3600000;
-const dayAfter = (day, days) => new Date(Date.parse(day) + days * DAY).toISOString().slice(0, 10);
 const STOPS = { bus: "buses", train: "trains", ferry: "ferries" };
 /** How many minutes before it leaves people should be there. */
 const EARLY = { bus: 10, train: 0, ferry: 60, plane: 90 };
@@ -414,8 +412,7 @@ const boardAt = (mode, city) => {
 
 const minutesOf = (cities, day, leaves, arrives) => {
   const [arrivesAt, nights = 0] = arrives.split("+");
-  const start = leavesAt({ ...cities, departureDate: day, departureTime: leaves });
-  return (momentOf(dayAfter(day, Number(nights)), arrivesAt, cities.toZone) - start) / 60000;
+  return durationOf(cities, day, leaves, arrivesAt, Number(nights));
 };
 
 const tripsOf = ({ company, mode, perks, trips }, vendors, now) =>
@@ -464,6 +461,53 @@ export const demoTripsBack = (vendors, now = new Date()) =>
       return [to, from, inDays + later, leaves, null, number, classes, title, { minutes: lengths[i], board }];
     });
     return tripsOf({ ...group, trips: back }, vendors, now);
+  });
+
+const WORKDAYS = [1, 2, 3, 4, 5];
+const EVERY_DAY = [...WORKDAYS, 6, 7];
+
+/** Trips that run every week. `fillRegularTrips` puts their days on sale. */
+export const demoRegularTrips = (vendorName, vendorEmail, now = new Date()) =>
+  [
+    ["Berlin", "Hamburg", WORKDAYS, "08:00", "11:15", "BL 110", [["busStandard", 19, 1]], "Morning coach"],
+    ["Hamburg", "Berlin", WORKDAYS, "17:30", "20:45", "BL 111", [["busStandard", 19, 1]], "Evening coach"],
+    ["Munich", "Salzburg", EVERY_DAY, "09:15", "11:30", "BL 204", [["busComfort", 16, 1]], "Alpine coach"],
+    [
+      "Cologne",
+      "Brussels",
+      [5, 6, 7],
+      "10:00",
+      "13:10",
+      "BL 330",
+      [["busStandard", 17, 1]],
+      "Weekend coach",
+      "pending",
+    ],
+  ].map(([from, to, days, leaves, arrives, serviceNumber, classes, title, verificationStatus = "approved"]) => {
+    const checked = regularTrip.parse({
+      title,
+      fromLocation: from,
+      toLocation: to,
+      transportType: "bus",
+      classes: classes.map(([key, price, units]) => ({ key, price, units })),
+      days,
+      firstDay: now.toISOString().slice(0, 10),
+      departureTime: leaves,
+      arrivalTime: arrives,
+      serviceNumber,
+      boardingPoints: [{ place: boardAt("bus", from), time: earlier(leaves, EARLY.bus) }],
+      perks: ["Free WiFi", "Charging Ports"],
+    });
+    return {
+      ...withPlaces(withClasses(checked)),
+      vendorName,
+      vendorEmail,
+      verificationStatus,
+      isAdvertised: false,
+      filledTo: "",
+      createdAt: now,
+      updatedAt: now,
+    };
   });
 
 /** The trips as they are saved. `vendors` gives each company's email address: { "Blauwald Lines": "…" }. */

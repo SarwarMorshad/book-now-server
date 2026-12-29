@@ -4,7 +4,7 @@ import { isHeld, keepsSeats } from "./bookings.js";
 import { planOf, seatNames } from "./classes.js";
 
 /** For each trip, the names of the seats that are held or paid, and how many bookings keep them. */
-const seatUse = async (ticketIds, session, except) => {
+export const seatUse = async (ticketIds, session, except) => {
   const bookings = await getCollections()
     .bookings.find(
       {
