@@ -10,19 +10,6 @@ import { timetableSearch, tripSearch } from "../middleware/validate.js";
 import { HttpError } from "../utils/httpError.js";
 
 const NEWEST = { createdAt: -1 };
-const SORTS = { "price-low": { price: 1 }, "price-high": { price: -1 }, date: { departureDate: 1 } };
-
-const listOnSale = async ({ filter = {}, sort = NEWEST, limit = 0 } = {}) =>
-  withSeats(
-    await getCollections()
-      .tickets.find({ ...(await onSale()), ...filter }, { projection: PUBLIC_FIELDS })
-      .sort(sort)
-      .limit(limit)
-      .toArray(),
-  );
-
-/** Matches what was typed as plain text, so it cannot be a search pattern of its own. */
-const contains = (value) => ({ $regex: value.slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" });
 
 /** One page of trips for a search. */
 export const search = async (req, res) => {
@@ -35,26 +22,11 @@ export const getTimetable = async (req, res) => {
   res.json({ success: true, ...(await timetable(timetableSearch.parse(req.query))) });
 };
 
-/** Every trip at once. Only for websites from before `search`; remove once the new one is live. */
-export const getAllTickets = async (req, res) => {
-  const { from, to, transportType, sort } = req.query;
-  const filter = {};
-  if (typeof from === "string" && from) filter.fromLocation = contains(from);
-  if (typeof to === "string" && to) filter.toLocation = contains(to);
-  if (typeof transportType === "string" && transportType) filter.transportType = transportType;
-  const tickets = await listOnSale({ filter, sort: Object.hasOwn(SORTS, sort ?? "") ? SORTS[sort] : NEWEST });
-  res.json({ success: true, count: tickets.length, tickets });
-};
-
-export const getLatestTickets = async (req, res) =>
-  res.json({ success: true, tickets: await listOnSale({ limit: 8 }) });
-
-export const getAdvertisedTickets = async (req, res) =>
-  res.json({ success: true, tickets: await listOnSale({ filter: { isAdvertised: true }, limit: 6 }) });
-
 export const getTicketById = async (req, res) => {
-  const [ticket] = await listOnSale({ filter: { _id: req.ids.ticketId }, limit: 1 });
-  if (!ticket) throw new HttpError(404, "This trip is not on sale.");
+  const filter = { ...(await onSale()), _id: req.ids.ticketId };
+  const found = await getCollections().tickets.findOne(filter, { projection: PUBLIC_FIELDS });
+  if (!found) throw new HttpError(404, "This trip is not on sale.");
+  const [ticket] = await withSeats([found]);
   res.json({ success: true, ticket });
 };
 

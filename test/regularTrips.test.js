@@ -364,6 +364,29 @@ describe("what people see", () => {
     assert.equal(days[0]._id, String(third._id));
   });
 
+  it("a trip is found when it starts later, or when all its next days are full", async () => {
+    const later = await running({ firstDay: inDays(30) });
+    const search = await get("/tickets/search");
+    assert.deepEqual([search.total, dayOf(search.trips[0])], [1, inDays(30)]);
+    assert.equal((await get("/tickets/timetable")).day, inDays(30));
+
+    await stop(later);
+    const regular = await running();
+    const days = await onSale(regular);
+    const seats = (await get(`/tickets/${days[0]._id}/seats`)).classes[0].sections.flatMap(({ rows }) => rows.flat());
+    const fill = (day) => s.addBooking(traveller, day, { status: "paid", selectedSeats: seats.filter(Boolean) });
+    await Promise.all(days.slice(0, 20).map(fill));
+    const next = await get("/tickets/search");
+    assert.deepEqual([next.total, next.trips[0]._id, next.offer.count], [1, String(days[20]._id), 1]);
+    assert.equal((await get("/tickets/home")).trips[0]._id, String(days[20]._id));
+    const group = await get("/tickets/search?people=2&by=bus&inClass=Standard");
+    assert.equal(group.trips[0]._id, String(days[20]._id));
+
+    await Promise.all(days.slice(20).map(fill));
+    const full = await get("/tickets/search");
+    assert.deepEqual([full.total, full.trips[0]._id, full.offer], [1, String(days[0]._id), null]);
+  });
+
   it("the days of a blocked vendor are hidden", async () => {
     const regular = await running();
     await s.call("PATCH", `/admin/users/${vendor._id}/fraud`, { as: admin });
