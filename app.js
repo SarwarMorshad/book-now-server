@@ -12,6 +12,7 @@ import adminRoutes from "./routes/adminRoutes.js";
 import authRoutes from "./routes/authRoutes.js";
 import bookingRoutes from "./routes/bookingRoutes.js";
 import paymentRoutes from "./routes/paymentRoutes.js";
+import regularTripRoutes from "./routes/regularTripRoutes.js";
 import ticketRoutes from "./routes/ticketRoutes.js";
 
 const ORIGINS = [
@@ -60,6 +61,7 @@ export const createApp = ({ verifyIdToken, stripe }) => {
   app.get("/api/places", getPlaces);
   app.use("/api/auth", authRoutes(verifyIdToken));
   app.use("/api/tickets", ticketRoutes(stripe));
+  app.use("/api/regular-trips", regularTripRoutes);
   app.use("/api/bookings", bookingRoutes(stripe));
   app.use("/api/payments", paymentRoutes(stripe));
   app.use("/api/admin", adminRoutes(stripe));

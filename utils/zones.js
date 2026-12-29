@@ -11,6 +11,9 @@ const clockIn = (zone, moment) => {
 
 const aheadOf = (zone, moment) => Date.parse(`${clockIn(zone, moment).replace(" ", "T")}Z`) - moment;
 
+/** The day this many days later, both as "2026-12-25". */
+export const dayAfter = (day, days) => new Date(Date.parse(day) + days * 86400000).toISOString().slice(0, 10);
+
 /** The moment a clock in a time zone shows this day and time, in summer and in winter. */
 export const momentOf = (day, time, zone) => {
   const asUtc = Date.parse(`${day}T${time}:00Z`);
