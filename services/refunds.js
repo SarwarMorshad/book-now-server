@@ -136,6 +136,8 @@ export const cancelTicket = async (stripe, booking, expected) => {
 export const cancelTrip = async (stripe, ticket, by) => {
   const { bookings, tickets } = getCollections();
   const ticketId = ticket._id;
+  // Nobody has seats on a day that a change of its regular trip took away.
+  if (ticket.verificationStatus === "removed") throw new HttpError(404, "We can't find this trip.");
   // A trip that is cancelled already only gets its waiting refunds sent again.
   if (ticket.verificationStatus !== "cancelled") {
     if (hasLeft(ticket)) throw new HttpError(409, "This trip has left, so it can't be cancelled.");

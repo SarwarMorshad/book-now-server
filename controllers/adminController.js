@@ -1,13 +1,12 @@
 import { getCollections } from "../config/db.js";
 import { listSearch } from "../middleware/validate.js";
-import { bookingPage, peoplePage, ticketPage } from "../services/adminLists.js";
+import { bookingPage, checkRoomOnHome, peoplePage, ticketPage } from "../services/adminLists.js";
 import { withDetails } from "../services/bookings.js";
 import { cancelTrip, sendRefunds } from "../services/refunds.js";
 import { withSeats } from "../services/seats.js";
 import { HttpError } from "../utils/httpError.js";
 
 const NEWEST = { createdAt: -1 };
-const MAX_ON_HOME = 6;
 const GONE = "This trip was cancelled or deleted.";
 
 const changeTicket = async (_id, changes) => {
@@ -67,9 +66,8 @@ export const toggleAdvertisement = async (req, res) => {
   if (!ticket) throw new HttpError(404, "We can't find this ticket.");
   if (ticket.verificationStatus !== "approved") throw new HttpError(400, "Approve the ticket first.");
   const isAdvertised = !ticket.isAdvertised;
-  if (isAdvertised && (await tickets.countDocuments({ isAdvertised: true })) >= MAX_ON_HOME) {
-    throw new HttpError(400, `The home page can show ${MAX_ON_HOME} tickets at most.`);
-  }
+  if (ticket.regularId) throw new HttpError(400, "Put the whole regular trip on the home page.");
+  if (isAdvertised) await checkRoomOnHome();
   await changeTicket(ticket._id, { isAdvertised });
   res.json({
     success: true,

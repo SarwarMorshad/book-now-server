@@ -73,6 +73,9 @@ All addresses start with `/api`. Send `Authorization: Bearer <token>` where a lo
 | `GET /tickets/home` | Anyone | Trips and lowest prices for the home page |
 | `GET /tickets/timetable` | Anyone | What leaves a city on a day |
 | `GET /tickets/vendor/my-tickets`, `POST /tickets`, `PATCH` and `DELETE /tickets/:id` | Vendor | Own trips |
+| `GET /tickets/:id/days` | Anyone | The days of a regular trip that can be booked |
+| `GET`, `POST /regular-trips`, `GET`, `PUT /regular-trips/:id` | Vendor | Own trips that run every week, one with its coming days, add one, change one |
+| `PATCH /regular-trips/:id/stop` | Vendor | Stop a regular trip. Days people have booked still run |
 | `PATCH /tickets/:id/cancel` | Vendor | Cancel an own trip. Everyone who paid gets all of it back |
 | `POST /bookings`, `GET /bookings/my-bookings` | Logged in | Hold seats for 15 minutes (with `back`, on both trips of a return trip), own bookings |
 | `GET /bookings/:id` | Its traveller, its vendor, admin | One booking |
@@ -89,6 +92,7 @@ All addresses start with `/api`. Send `Authorization: Bearer <token>` where a lo
 | `POST /payments/webhook` | Stripe, by its signature | Finished payments |
 | `GET /admin/tickets`, `/admin/users`, `/admin/bookings` | Admin | Lists. With `?page=1` one page, with `show` and `text` to search |
 | `PATCH /admin/tickets/:id/approve`, `/reject` | Admin | Check a trip. `seen` is the `updatedAt` the admin saw; 409 when the trip changed since |
+| `GET /admin/regular-trips/:id`, `PATCH` with `/approve`, `/reject` or `/advertise` | Admin | The same for a regular trip, for all of its days at once |
 | `PATCH /admin/tickets/:id/advertise` | Admin | Show a trip on the home page, or take it off |
 | `PATCH /admin/tickets/:id/cancel` | Admin | Cancel any trip, also of a blocked vendor. Everyone who paid gets all of it back |
 | `POST /admin/refunds/send` | Admin | Send refunds again that Stripe did not take |
@@ -112,6 +116,16 @@ an admin sends it again.
 Some seats of a ticket can be cancelled too (`services/cancelSeats.js`), by the same rules for each seat. The others keep
 their seats and get a new QR code. It is kept in `booking.changes` with the `cancelled` seats, and the part that is not
 given back is added to `booking.keptFees`.
+
+## Regular trips
+
+`services/regularTrips.js`. A trip that runs every week is kept in `regularTrips`. Each of its days is an ordinary trip in
+`tickets` with a `regularId`, so booking, changing, cancelling and refunds need to know nothing about it. Days go on sale
+8 weeks ahead. There is no background job: the first visitor of a day adds the next one (`keepFilled`).
+
+An admin approves it once. After that a new price, name or number of seats counts at once. Another route, weekday, time or
+boarding place waits in `change` until an admin approves it. Days people have booked keep their old journey. A day that is
+taken away while an old booking names it becomes `removed`, and nobody can see or book it.
 
 ## Return trips
 

@@ -1,6 +1,7 @@
 import { getCollections, inTransaction } from "../config/db.js";
 import { classGuide, planOf, sameSeats, withClasses } from "../services/classes.js";
 import { withPlaces } from "../services/places.js";
+import { otherDaysOf } from "../services/regularTrips.js";
 import { cancelTrip } from "../services/refunds.js";
 import { seatUseOf, withSeats } from "../services/seats.js";
 import { PUBLIC_FIELDS, onSale, sameJourney } from "../services/tickets.js";
@@ -65,20 +66,29 @@ export const getSeatPlan = async (req, res) => {
   res.json({ success: true, classes: planOf(ticket), taken: [...taken] });
 };
 
+/** The days of a regular trip that can be booked. Empty for a trip that runs once. */
+export const getOtherDays = async (req, res) => {
+  const ticket = await getCollections().tickets.findOne({ ...(await onSale()), _id: req.ids.ticketId });
+  if (!ticket) throw new HttpError(404, "This trip is not on sale.");
+  res.json({ success: true, days: await otherDaysOf(ticket) });
+};
+
 // Vendor
 
 export const getClassGuide = (req, res) => res.json({ success: true, classes: classGuide() });
 
 const findOwnTicket = async ({ ids, user }) => {
   const ticket = await getCollections().tickets.findOne({ _id: ids.ticketId, vendorEmail: user.email });
-  if (!ticket) throw new HttpError(404, "We can't find this ticket.");
+  if (!ticket || ticket.verificationStatus === "removed") throw new HttpError(404, "We can't find this ticket.");
   if (ticket.verificationStatus === "rejected") throw new HttpError(400, "A rejected ticket can't be changed.");
   if (ticket.verificationStatus === "cancelled") throw new HttpError(409, "A cancelled trip can't be changed.");
   return ticket;
 };
 
+/** Trips that run once. The days of regular trips are in regularTripController. */
 export const getVendorTickets = async (req, res) => {
-  const tickets = await getCollections().tickets.find({ vendorEmail: req.user.email }).sort(NEWEST).toArray();
+  const own = { vendorEmail: req.user.email, regularId: { $exists: false } };
+  const tickets = await getCollections().tickets.find(own).sort(NEWEST).toArray();
   res.json({ success: true, count: tickets.length, tickets: await withSeats(tickets) });
 };
 
@@ -98,11 +108,14 @@ export const addTicket = async (req, res) => {
 };
 
 export const updateTicket = async (req, res) => {
-  const { _id } = await findOwnTicket(req);
+  const { _id, regularId } = await findOwnTicket(req);
+  if (regularId && Object.keys(req.body).some((field) => field !== "isClosed")) {
+    throw new HttpError(400, "Change the regular trip instead of one of its days.");
+  }
   const { tickets } = getCollections();
   const { ticket, recheck } = await inTransaction(async (session) => {
     // Nobody can request seats while this runs. See createBooking.
-    const stillOn = { _id, verificationStatus: { $ne: "cancelled" } };
+    const stillOn = { _id, verificationStatus: { $nin: ["cancelled", "removed"] } };
     const before = await tickets.findOneAndUpdate(stillOn, { $inc: { requestCount: 1 } }, { session });
     if (!before) throw new HttpError(404, "We can't find this ticket.");
     const after = withPlaces(withClasses({ ...before, ...req.body }));
@@ -138,7 +151,8 @@ export const cancelVendorTrip = (stripe) => async (req, res) => {
 };
 
 export const deleteTicket = async (req, res) => {
-  const { _id } = await findOwnTicket(req);
+  const { _id, regularId } = await findOwnTicket(req);
+  if (regularId) throw new HttpError(400, "Take this day off sale instead.");
   const { tickets } = getCollections();
   await inTransaction(async (session) => {
     // Nobody can book seats while this runs. See createBooking.
