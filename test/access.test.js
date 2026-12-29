@@ -185,8 +185,8 @@ describe("tickets", () => {
     assert.equal(open.body.ticket.vendorEmail, undefined);
     assert.equal((await s.call("GET", `/tickets/${waiting._id}`)).status, 404);
     assert.equal((await s.call("GET", "/tickets/not-an-id")).status, 404);
-    assert.equal((await s.call("GET", "/tickets?from=(((")).status, 200);
-    assert.equal((await s.call("GET", "/tickets?from[$ne]=x&sort=constructor")).status, 200);
+    assert.equal((await s.call("GET", "/tickets/search?from=(((")).status, 200);
+    assert.equal((await s.call("GET", "/tickets/search?from[$ne]=x&sort=constructor")).status, 200);
   });
 });
 
@@ -254,9 +254,9 @@ describe("admin", () => {
       ).status,
       404,
     );
-    for (const path of ["/tickets", "/tickets/latest", "/tickets/advertised"]) {
+    for (const path of ["/tickets/search", "/tickets/home", "/tickets/timetable"]) {
       const { body } = await s.call("GET", path);
-      assert.ok(!body.tickets.some((t) => t._id === ticket._id.toString()), path);
+      assert.ok(!body.trips.some((t) => t._id === ticket._id.toString()), path);
     }
     assert.equal((await s.call("PATCH", `/admin/users/${bad._id}/remove-fraud`, { as: admin })).status, 200);
     assert.equal((await s.call("GET", `/tickets/${ticket._id}`)).status, 200);
