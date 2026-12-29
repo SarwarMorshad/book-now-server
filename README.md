@@ -74,7 +74,7 @@ All addresses start with `/api`. Send `Authorization: Bearer <token>` where a lo
 | `GET /tickets/timetable` | Anyone | What leaves a city on a day |
 | `GET /tickets/vendor/my-tickets`, `POST /tickets`, `PATCH` and `DELETE /tickets/:id` | Vendor | Own trips |
 | `PATCH /tickets/:id/cancel` | Vendor | Cancel an own trip. Everyone who paid gets all of it back |
-| `POST /bookings`, `GET /bookings/my-bookings` | Logged in | Hold seats for 15 minutes, own bookings |
+| `POST /bookings`, `GET /bookings/my-bookings` | Logged in | Hold seats for 15 minutes (with `back`, on both trips of a return trip), own bookings |
 | `GET /bookings/:id` | Its traveller, its vendor, admin | One booking |
 | `PATCH /bookings/:id/cancel` | Its traveller | Let held seats go |
 | `PATCH /bookings/:id/cancel-ticket` | Its traveller | Cancel a paid ticket, or only some of its `seats`, with the refund the rules allow |
@@ -112,6 +112,13 @@ an admin sends it again.
 Some seats of a ticket can be cancelled too (`services/cancelSeats.js`), by the same rules for each seat. The others keep
 their seats and get a new QR code. It is kept in `booking.changes` with the `cancelled` seats, and the part that is not
 given back is added to `booking.keptFees`.
+
+## Return trips
+
+`services/pairs.js`. A return trip is two bookings that point at each other in `pair`. They are held, paid for and let go
+together: one Stripe payment for both, and if one trip can't be had any more, all of the money goes back. After that
+each is a ticket of its own, with its own changes and refunds. When the vendor or an admin cancels one, the other gets
+`pair.isFree`: until it leaves, its traveller can cancel it and get everything back.
 
 ## Changing a booking
 

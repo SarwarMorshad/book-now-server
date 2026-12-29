@@ -57,6 +57,8 @@ export const withDetails = async (bookings, { forTraveller = false } = {}) => {
     return {
       ...booking,
       change: forTraveller ? shownChange(booking.change, now) : undefined,
+      // A vendor need not know what else someone booked.
+      pair: forTraveller ? booking.pair : undefined,
       ...shownStatus(booking, now),
       ...(forTraveller &&
         booking.status === "paid" && {
