@@ -45,14 +45,16 @@ const offerOf = (trips) => {
 };
 
 /** One page of the trips that fit, with what the page around it shows. */
-export const searchTrips = async ({ from, to, on, by, inClass, sort, page }) => {
+export const searchTrips = async ({ from, to, on, by, inClass, sort, after, people, page }) => {
   const filter = {
     ...(from && { fromLocation: { $in: citiesFor(from) } }),
     ...(to && { toLocation: { $in: citiesFor(to) } }),
     ...(on && { departureDate: new Date(on) }),
     ...(by && { transportType: by }),
   };
-  const all = await coming(filter);
+  const fits = (trip) =>
+    (!after || leavesAt(trip) >= new Date(after)) && (people === 1 || trip.classes.some(({ free }) => free >= people));
+  const all = (await coming(filter)).filter(fits);
   const hasRoom = (trip) => trip.classes.some(({ name, free }) => name === inClass && free);
   const found = (inClass ? all.filter(hasRoom) : all).sort(SORTS[sort]);
   const pages = Math.max(1, Math.ceil(found.length / PER_PAGE));

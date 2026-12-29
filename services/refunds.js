@@ -16,15 +16,19 @@ const AT_ONCE = 5;
 const giveBackPart = async (stripe, bookingId, what, { paymentIntentId, amount }) => {
   const refunds = await stripe.refunds.list({ payment_intent: paymentIntentId, limit: 100 });
   // Refunds from before tickets could change their price do not say what they are for.
-  const data = refunds.data.filter(({ metadata }) => (metadata?.for ?? "cancel") === what);
+  // One payment can be for both trips of a return trip, and each trip gives back its own part.
+  const id = bookingId.toString();
+  const data = refunds.data.filter(
+    ({ metadata }) => (metadata?.for ?? "cancel") === what && (metadata?.bookingId ?? id) === id,
+  );
   const failed = data.filter(({ status }) => ["failed", "canceled"].includes(status));
   const given = data.filter((refund) => !failed.includes(refund)).reduce((sum, { amount }) => sum + amount, 0);
   const owed = amount - given;
   if (owed > 0) {
     const refund = await stripe.refunds.create(
-      { payment_intent: paymentIntentId, amount: owed, metadata: { bookingId: bookingId.toString(), for: what } },
+      { payment_intent: paymentIntentId, amount: owed, metadata: { bookingId: id, for: what } },
       // Two tries at the same moment give one refund. After a failed one, Stripe must see a new request.
-      { idempotencyKey: `${what}-${paymentIntentId}-${owed}-${failed.length}` },
+      { idempotencyKey: `${what}-${id}-${paymentIntentId}-${owed}-${failed.length}` },
     );
     if (["failed", "canceled"].includes(refund.status)) throw new Error("Stripe could not make the refund.");
   }
@@ -78,7 +82,7 @@ export const refundFor = async (booking, expected, totalPrice = booking.totalPri
   if (booking.status !== "paid") throw new HttpError(409, "Only a paid ticket can be cancelled.");
   if (booking.boardedAt) throw new HttpError(409, "This ticket was used to board, so it can't be cancelled.");
   const ticket = await getCollections().tickets.findOne({ _id: booking.ticketId });
-  const refund = ticket && refundNow(ticket, { totalPrice });
+  const refund = ticket && refundNow(ticket, { ...booking, totalPrice });
   if (!refund) throw new HttpError(409, "This trip has left, so the ticket can't be cancelled.");
   if (refund.amount < expected) {
     throw new HttpError(409, `You would now get ${euros(refund.amount)} back. Check it and try again.`);
@@ -93,11 +97,20 @@ export const refundFor = async (booking, expected, totalPrice = booking.totalPri
 export const cancelTicket = async (stripe, booking, expected) => {
   const { bookings } = getCollections();
   const { ticket, refund } = await refundFor(booking, expected);
+  // Free means free: what they paid for changes to this trip comes back too.
+  if (booking.pair?.isFree && booking.feesPaid) refund.fees = booking.feesPaid;
   const now = new Date();
   await inTransaction(async (session) => {
     const { matchedCount } = await bookings.updateOne(
       // The refund is a part of this price. A change made meanwhile could have made it another one.
-      { _id: booking._id, status: "paid", boardedAt: null, totalPrice: booking.totalPrice, ticketId: ticket._id },
+      {
+        _id: booking._id,
+        status: "paid",
+        boardedAt: null,
+        totalPrice: booking.totalPrice,
+        ticketId: ticket._id,
+        "pair.isFree": booking.pair?.isFree ?? null,
+      },
       {
         $set: {
           status: "ticketCancelled",
@@ -142,9 +155,17 @@ export const cancelTrip = async (stripe, ticket, by) => {
       // Changes that wait on this trip, and those of people who want to move to it.
       const onIt = { $or: [{ ticketId }, { "change.ticketId": ticketId }], status: "paid", change: { $exists: true } };
       const changing = await bookings.find(onIt, { session }).toArray();
+      const pairs = held.flatMap(({ pair }) => pair?._id ?? []);
       await bookings.updateMany(
-        { _id: { $in: held.map(({ _id }) => _id) } },
+        { $or: [{ _id: { $in: held.map(({ _id }) => _id) } }, { "pair._id": { $in: pairs }, status: "held" }] },
         { $set: { ...cancelled, status: "cancelled" } },
+        { session },
+      );
+      // Whoever loses one half of a return trip can give the other half back for free.
+      const halves = await bookings.distinct("pair._id", { ticketId, status: "paid" }, { session });
+      await bookings.updateMany(
+        { "pair._id": { $in: halves }, ticketId: { $ne: ticketId }, status: "paid" },
+        { $set: { "pair.isFree": true } },
         { session },
       );
       await bookings.updateMany(

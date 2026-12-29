@@ -1,5 +1,6 @@
 import { getCollections } from "../config/db.js";
 import { dueFor, moneyBack } from "../services/ledger.js";
+import { legsOf } from "../services/pairs.js";
 import { findIntent, openIntent, paysFor, recordPayment } from "../services/payments.js";
 import { hasLeft } from "../services/tickets.js";
 import { HttpError } from "../utils/httpError.js";
@@ -29,9 +30,11 @@ export const createPaymentIntent = (stripe) => async (req, res) => {
     throw new HttpError(409, "This booking is already paid. Your ticket is in My bookings.");
   }
   if (booking.holdUntil <= new Date()) throw new HttpError(409, "Your time to pay ran out. Choose your seats again.");
-  const ticket = await getCollections().tickets.findOne({ _id: booking.ticketId });
-  if (ticket?.verificationStatus === "cancelled") throw new HttpError(409, "This trip was cancelled.");
-  if (!ticket || hasLeft(ticket)) throw new HttpError(409, "This trip has left, so you can't pay for it.");
+  for (const { ticketId } of await legsOf(booking)) {
+    const ticket = await getCollections().tickets.findOne({ _id: ticketId });
+    if (ticket?.verificationStatus === "cancelled") throw new HttpError(409, "This trip was cancelled.");
+    if (!ticket || hasLeft(ticket)) throw new HttpError(409, "This trip has left, so you can't pay for it.");
+  }
   res.json({ success: true, clientSecret: intent.client_secret });
 };
 

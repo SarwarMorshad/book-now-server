@@ -5,6 +5,7 @@ import { HOLD_MINUTES } from "./bookings.js";
 import { canChange, feeWith } from "./changeRules.js";
 import { cents, dueFor } from "./ledger.js";
 import { lockOtherTrip, timesOf } from "./otherTrips.js";
+import { fitsPair } from "./pairs.js";
 import { deletePassports, followTrip, movePassports, readPassports, savePassports } from "./passports.js";
 import { findIntent, giveBack, isPaid, openPayment } from "./payments.js";
 import { sendRefunds } from "./refunds.js";
@@ -134,6 +135,9 @@ export const startChange = async (stripe, booking, { fee, difference, ticketId, 
     if (current.change || !current.ticketId.equals(booking.ticketId)) throw new HttpError(409, CHANGED_ELSEWHERE);
     const isMoving = ticketId && !ticketId.equals(ticket._id);
     const trip = isMoving ? await lockOtherTrip(ticket, ticketId, session) : ticket;
+    if (isMoving && !(await fitsPair(current, session))(trip)) {
+      throw new HttpError(409, "Your trip back must leave after your trip there arrives.");
+    }
 
     const next = {
       ...(isMoving && { ticketId, trip: timesOf(trip) }),
