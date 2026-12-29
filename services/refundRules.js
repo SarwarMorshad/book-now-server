@@ -12,10 +12,11 @@ const RULES = [
 ];
 
 /** The refund for cancelling now, or null when the trip has left. */
-export const refundNow = (ticket, { totalPrice }, now = new Date()) => {
+export const refundNow = (ticket, { totalPrice, pair }, now = new Date()) => {
   const left = leavesAt(ticket) - now;
   if (left <= 0) return null;
-  const percent = RULES.find(({ isOpen }) => isOpen(left))?.percent ?? 0;
+  // The vendor cancelled the other half of their return trip, so they may not need this one.
+  const percent = pair?.isFree ? 100 : (RULES.find(({ isOpen }) => isOpen(left))?.percent ?? 0);
   // totalPrice * percent is the amount in cents.
   return { percent, amount: Math.round(totalPrice * percent) / 100 };
 };

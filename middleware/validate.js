@@ -30,6 +30,9 @@ export const tripSearch = z.object({
   by: z.enum(TRANSPORT).or(z.literal("")).catch(""),
   inClass: typed,
   sort: z.enum(SORT_NAMES).catch("soonest"),
+  // For the trip back: only trips that leave after this moment and have room for this many people.
+  after: z.iso.datetime().catch(""),
+  people: z.coerce.number().int().min(1).max(10).catch(1),
   page,
 });
 export const timetableSearch = z.object({ from: typed, on: day });
@@ -72,18 +75,21 @@ const phone = z
   .trim()
   .regex(/^\+?\d[\d -]{6,18}$/, "Enter a phone number we can call.");
 
-export const booking = z
-  .object({
-    ticketId: id,
-    classKey: z.string("Choose a class.").max(40),
-    selectedSeats: seats,
-    passengers,
-    // Needed when the trip has boarding points. Checked against them in createBooking.
-    boardingPoint: boardingPoint.optional(),
-    phone,
-  })
+const leg = z.object({
+  ticketId: id,
+  classKey: z.string("Choose a class.").max(40),
+  selectedSeats: seats,
+  // Needed when the trip has boarding points. Checked against them in createBooking.
+  boardingPoint: boardingPoint.optional(),
+});
+/** `back` makes it a return trip, for the same people. */
+export const booking = leg
+  .extend({ passengers, phone, back: leg.optional() })
   .refine(({ passengers, selectedSeats }) => passengers.length === selectedSeats.length, {
     message: "Enter the name of each passenger.",
+  })
+  .refine(({ back, selectedSeats }) => !back || back.selectedSeats.length === selectedSeats.length, {
+    message: "Choose as many seats for the trip back as for the trip there.",
   });
 
 export const phoneChange = z.object({ phone });

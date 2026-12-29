@@ -21,8 +21,8 @@ export const timesOf = ({ departureDate, departureTime, durationMinutes, fromZon
   toZone,
 });
 
-/** The other trips with this class, soonest first. `hasMore` says whether another page follows. */
-export const otherTrips = async (ticket, { classKey, page }) => {
+/** The other trips with this class that `fits` says yes to, soonest first. `hasMore` says whether another page follows. */
+export const otherTrips = async (ticket, { classKey, page, fits }) => {
   const found = await getCollections()
     .tickets.find(
       {
@@ -36,7 +36,7 @@ export const otherTrips = async (ticket, { classKey, page }) => {
       { projection: PUBLIC_FIELDS },
     )
     .toArray();
-  const trips = found.filter(isEarlyEnough).sort((a, b) => leavesAt(a) - leavesAt(b));
+  const trips = found.filter((trip) => isEarlyEnough(trip) && fits(trip)).sort((a, b) => leavesAt(a) - leavesAt(b));
   const end = page * PER_PAGE;
   return { trips: await withSeats(trips.slice(end - PER_PAGE, end)), hasMore: trips.length > end };
 };
