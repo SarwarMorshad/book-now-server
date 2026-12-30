@@ -8,13 +8,10 @@ const vendor = [authenticate, allow("vendor")];
 export default (stripe) =>
   Router()
     .param("ticketId", idParam)
-    .get("/", tickets.getAllTickets)
     .get("/search", tickets.search)
     .get("/home", tickets.getHomeTrips)
     .get("/timetable", tickets.getTimetable)
     .get("/classes", tickets.getClassGuide)
-    .get("/latest", tickets.getLatestTickets)
-    .get("/advertised", tickets.getAdvertisedTickets)
     .get("/vendor/my-tickets", vendor, tickets.getVendorTickets)
     .get("/:ticketId", tickets.getTicketById)
     .get("/:ticketId/days", tickets.getOtherDays)

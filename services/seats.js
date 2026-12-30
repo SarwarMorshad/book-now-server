@@ -45,10 +45,21 @@ export const seatUseOf = async (ticketId, session, except) =>
  */
 export const withSeats = async (tickets) => {
   const uses = await seatUse(tickets.map(({ _id }) => _id));
+  // Many trips in a list are alike, above all the days of a regular trip. Their seats are drawn once.
+  const plans = new Map();
+  const planFor = (ticket) => {
+    const like = JSON.stringify([ticket.transportType, ticket.classes]);
+    if (!plans.has(like)) {
+      plans.set(
+        like,
+        planOf(ticket).map(({ sections, ...kind }) => ({ kind, names: seatNames({ sections }) })),
+      );
+    }
+    return plans.get(like);
+  };
   return tickets.map((ticket) => {
     const { taken, bookings } = uses.get(ticket._id.toString());
-    const classes = planOf(ticket).map(({ sections, ...kind }, i) => {
-      const names = seatNames({ sections });
+    const classes = planFor(ticket).map(({ kind, names }, i) => {
       const free = ticket.isClosed ? 0 : names.filter((name) => !taken.has(name)).length;
       return { ...kind, units: ticket.classes[i].units, seats: names.length, free };
     });

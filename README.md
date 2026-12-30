@@ -68,7 +68,7 @@ All addresses start with `/api`. Send `Authorization: Bearer <token>` where a lo
 | `POST /auth/register-or-login` | Anyone | Swaps a Firebase ID token (`idToken`) for a session of 7 days |
 | `POST /auth/logout` | Logged in | Ends all of this person's sessions. Devices still logged in to Firebase get a new one |
 | `PATCH /auth/update-profile` | Logged in | Name and picture |
-| `GET /tickets`, `/tickets/latest`, `/tickets/advertised`, `/tickets/:id` | Anyone | Trips on sale |
+| `GET /tickets/:id` | Anyone | One trip on sale |
 | `GET /tickets/search` | Anyone | One page of trips for a search |
 | `GET /tickets/home` | Anyone | Trips and lowest prices for the home page |
 | `GET /tickets/timetable` | Anyone | What leaves a city on a day |
